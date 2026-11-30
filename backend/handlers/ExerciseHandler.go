@@ -22,7 +22,7 @@ func NewExerciseHandler(exerciseService services.ExcerciseInterface) *ExerciseHa
 func (h *ExerciseHandler) GetByFilters(c *gin.Context) {
 	_, exist := c.Get("user_id")
 	if !exist {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"}) //401
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
 		return
 	}
 
@@ -34,27 +34,31 @@ func (h *ExerciseHandler) GetByFilters(c *gin.Context) {
 
 	exercises, err := h.ExerciseService.GetByFilters(filter)
 	if err != nil {
-		msg := err.Error()
-		switch {
-		case strings.Contains(msg, "al menos un filtro"):
-			c.JSON(http.StatusBadRequest, gin.H{"error": msg}) // 400
-			return
-		case strings.Contains(msg, "obtener ejercicios"):
-			c.JSON(http.StatusInternalServerError, gin.H{"error": msg}) // 500
-			return
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
-			return
-		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
 	}
 	c.JSON(http.StatusOK, exercises)
+}
 
+func (h *ExerciseHandler) GetRecommended(c *gin.Context) {
+	userID, exist := c.Get("user_id")
+	if !exist {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
+		return
+	}
+
+	exercises, err := h.ExerciseService.GetRecommendedForUser(userID.(string))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, exercises)
 }
 
 func (h *ExerciseHandler) GetExcerciseByID(c *gin.Context) {
 	_, exist := c.Get("user_id")
 	if !exist {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"}) //401
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
 		return
 	}
 
@@ -65,18 +69,8 @@ func (h *ExerciseHandler) GetExcerciseByID(c *gin.Context) {
 	}
 	exercise, err := h.ExerciseService.GetExcerciseByID(id)
 	if err != nil {
-		msg := err.Error()
-		switch {
-		case strings.Contains(msg, "no se encontró"):
-			c.JSON(http.StatusNotFound, gin.H{"error": "No existe un ejercicio con ese ID"}) // 404
-			return
-		case strings.Contains(msg, "obtener ejercicio"):
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Error interno al obtener el ejercicio"}) // 500
-			return
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": msg}) // 500 genérico
-			return
-		}
+		c.JSON(http.StatusNotFound, gin.H{"error": "No existe un ejercicio con ese ID"})
+		return
 	}
 	c.JSON(http.StatusOK, exercise)
 }
@@ -84,13 +78,13 @@ func (h *ExerciseHandler) GetExcerciseByID(c *gin.Context) {
 func (h *ExerciseHandler) GetExcercises(c *gin.Context) {
 	_, exist := c.Get("user_id")
 	if !exist {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"}) //401
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
 		return
 	}
 
 	collection, err := h.ExerciseService.GetExcercises()
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "error al obtener ejercicios"}) //404
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "error al obtener ejercicios"})
 		return
 	}
 
@@ -118,19 +112,11 @@ func (h *ExerciseHandler) PostExcercise(c *gin.Context) {
 		switch {
 		case strings.Contains(msg, "no puede estar vacío"),
 			strings.Contains(msg, "no puede estar vacía"):
-			c.JSON(http.StatusBadRequest, gin.H{"error": msg}) //400
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 			return
-
 		case strings.Contains(msg, "ya existe un ejercicio con ese nombre"):
-			c.JSON(http.StatusConflict, gin.H{"error": msg}) //409
+			c.JSON(http.StatusConflict, gin.H{"error": msg})
 			return
-
-		case strings.Contains(msg, "no se pudo verificar el nombre del ejercicio"),
-			strings.Contains(msg, "error al insertar"),
-			strings.Contains(msg, "insertar ejercicio"):
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "error interno al registrar ejercicio"}) //500
-			return
-
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
 			return
@@ -138,20 +124,18 @@ func (h *ExerciseHandler) PostExcercise(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, resultado)
-
 }
 
 func (h *ExerciseHandler) PutExcercise(c *gin.Context) {
-
 	id := c.Param("id")
 	if id == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "el id del ejercico es requerido en la url"})
+		return
 	}
 
 	var exercise dto.ExcerciseModifyDTO
-
 	if err := c.ShouldBindJSON(&exercise); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()}) //400
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	exercise.ID = id
@@ -161,26 +145,12 @@ func (h *ExerciseHandler) PutExcercise(c *gin.Context) {
 		msg := err.Error()
 		switch {
 		case strings.Contains(msg, "datos vac"),
-			strings.Contains(msg, "inválid"),
-			strings.Contains(msg, "id del ejercicio no puede estar vacío"):
-			c.JSON(http.StatusBadRequest, gin.H{"error": msg}) //400
+			strings.Contains(msg, "inválid"):
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 			return
-
-		case strings.Contains(msg, "no se encontró el ejercicio"),
-			strings.Contains(msg, "no existe"):
-			c.JSON(http.StatusNotFound, gin.H{"error": msg}) //404
+		case strings.Contains(msg, "no existe"):
+			c.JSON(http.StatusNotFound, gin.H{"error": msg})
 			return
-
-		case strings.Contains(msg, "no se modificó ningún ejercicio"):
-			c.JSON(http.StatusConflict, gin.H{"error": msg}) //409
-			return
-
-		case strings.Contains(msg, "obtener el ejercicio a modificar"),
-			strings.Contains(msg, "obtener el ejercicio modificado"),
-			strings.Contains(msg, "actualizar el ejercicio"):
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "error interno al modificar ejercicio"}) //500
-			return
-
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
 			return
@@ -204,13 +174,7 @@ func (h *ExerciseHandler) DeleteExcercise(c *gin.Context) {
 	}
 
 	deleted, err := h.ExerciseService.DeleteExcercise(idExcercise)
-	if err != nil {
-		// ... (Maneja los errores como en tus otros handlers, ej. 404 si no existe, 500 si falla)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	if !deleted {
+	if err != nil || !deleted {
 		c.JSON(http.StatusNotFound, gin.H{"error": "No se pudo eliminar el ejercicio o no fue encontrado"})
 		return
 	}

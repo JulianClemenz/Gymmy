@@ -16,6 +16,8 @@ import (
 type RoutineRepositoryInterface interface {
 	PostRoutine(models.Routine) (*mongo.InsertOneResult, error)
 	GetRoutines() ([]*models.Routine, error)
+	GetRoutinesByUserID(userID string) ([]*models.Routine, error)
+	GetTemplateRoutines() ([]*models.Routine, error)
 	GetRoutineByID(id string) (*models.Routine, error)
 	PutRoutine(routine models.Routine) (*mongo.UpdateResult, error)
 	DeleteRoutine(id string) (*mongo.DeleteResult, error)
@@ -23,6 +25,7 @@ type RoutineRepositoryInterface interface {
 	UpdateExerciseInRoutine(idRutine primitive.ObjectID, idExercise primitive.ObjectID, exerciseMod models.ExcerciseInRoutine) (*mongo.UpdateResult, error)
 	DeleteExerciseToRutine(rutineID primitive.ObjectID, exerciseID primitive.ObjectID) (*mongo.UpdateResult, error)
 	ExistByRutineName(rutineName string) (bool, error)
+	ExistByRoutineNameForUser(rutineName string, creatorID primitive.ObjectID, isTemplate bool) (bool, error)
 }
 
 type RoutineRepository struct {
@@ -36,8 +39,8 @@ func NewRoutineRepository(db DB) *RoutineRepository {
 }
 
 func (repository RoutineRepository) PostRoutine(routine models.Routine) (*mongo.InsertOneResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("routines")
-	result, err := collection.InsertOne(nil, routine)
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
+	result, err := collection.InsertOne(context.TODO(), routine)
 	if err != nil {
 		return result, fmt.Errorf("error al insertar la rutina en RoutineRepository.PostRoutine(): %v", err)
 	}
@@ -45,7 +48,7 @@ func (repository RoutineRepository) PostRoutine(routine models.Routine) (*mongo.
 }
 
 func (repository RoutineRepository) GetRoutines() ([]*models.Routine, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("routines")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
 	filter := bson.M{}
 
 	cursor, err := collection.Find(context.TODO(), filter)
@@ -66,8 +69,60 @@ func (repository RoutineRepository) GetRoutines() ([]*models.Routine, error) {
 	return routines, err
 }
 
+func (repository RoutineRepository) GetRoutinesByUserID(userID string) ([]*models.Routine, error) {
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
+	objID, err := utils.GetObjectIDFromStringID(userID)
+	if err != nil {
+		return nil, fmt.Errorf("ID de usuario inválido: %w", err)
+	}
+
+	filter := bson.M{
+		"creator_user_id": objID,
+		"is_template":     bson.M{"$ne": true},
+	}
+
+	cursor, err := collection.Find(context.TODO(), filter)
+	if err != nil {
+		return nil, fmt.Errorf("error en Find() RoutineRepository.GetRoutinesByUserID(): %v", err)
+	}
+	defer cursor.Close(context.TODO())
+
+	var routines []*models.Routine
+	for cursor.Next(context.Background()) {
+		var routine models.Routine
+		if err := cursor.Decode(&routine); err != nil {
+			return nil, fmt.Errorf("error al decodificar rutina: %v", err)
+		}
+		rCopy := routine
+		routines = append(routines, &rCopy)
+	}
+	return routines, nil
+}
+
+func (repository RoutineRepository) GetTemplateRoutines() ([]*models.Routine, error) {
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
+	filter := bson.M{"is_template": true}
+
+	cursor, err := collection.Find(context.TODO(), filter)
+	if err != nil {
+		return nil, fmt.Errorf("error en Find() RoutineRepository.GetTemplateRoutines(): %v", err)
+	}
+	defer cursor.Close(context.TODO())
+
+	var routines []*models.Routine
+	for cursor.Next(context.Background()) {
+		var routine models.Routine
+		if err := cursor.Decode(&routine); err != nil {
+			return nil, fmt.Errorf("error al decodificar plantilla: %v", err)
+		}
+		rCopy := routine
+		routines = append(routines, &rCopy)
+	}
+	return routines, nil
+}
+
 func (repository RoutineRepository) GetRoutineByID(id string) (*models.Routine, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("routines")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
 	objID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
 		return nil, err
@@ -85,7 +140,7 @@ func (repository RoutineRepository) GetRoutineByID(id string) (*models.Routine, 
 }
 
 func (repository RoutineRepository) PutRoutine(routine models.Routine) (*mongo.UpdateResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("routines")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
 	filter := bson.M{"_id": routine.ID}
 	entity := bson.M{"$set": routine}
 	result, err := collection.UpdateOne(context.TODO(), filter, entity)
@@ -96,7 +151,7 @@ func (repository RoutineRepository) PutRoutine(routine models.Routine) (*mongo.U
 }
 
 func (repository RoutineRepository) DeleteRoutine(id string) (*mongo.DeleteResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("routines")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
 		return nil, err
@@ -110,7 +165,7 @@ func (repository RoutineRepository) DeleteRoutine(id string) (*mongo.DeleteResul
 }
 
 func (repository RoutineRepository) AddExerciseRutine(exercise models.ExcerciseInRoutine, idRutine primitive.ObjectID) (*mongo.UpdateResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("routines")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
 
 	update := bson.M{
 		"$push": bson.M{
@@ -139,7 +194,7 @@ func (repository RoutineRepository) AddExerciseRutine(exercise models.ExcerciseI
 }
 
 func (repository RoutineRepository) UpdateExerciseInRoutine(idRutine primitive.ObjectID, idExercise primitive.ObjectID, exerciseMod models.ExcerciseInRoutine) (*mongo.UpdateResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("routines")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
 
 	set := bson.M{}
 	if exerciseMod.Series > 0 {
@@ -148,15 +203,18 @@ func (repository RoutineRepository) UpdateExerciseInRoutine(idRutine primitive.O
 	if exerciseMod.Repetitions > 0 {
 		set["exercise_list.$[e].repetitions"] = exerciseMod.Repetitions
 	}
+	if exerciseMod.RestSeconds > 0 {
+		set["exercise_list.$[e].rest_seconds"] = exerciseMod.RestSeconds
+	}
 	set["exercise_list.$[e].weight"] = exerciseMod.Weight
 	if len(set) == 0 {
 		return nil, fmt.Errorf("no se enviaron campos para actualizar")
 	}
-	opts := options.Update().SetArrayFilters(options.ArrayFilters{ //Esa línea crea las opciones que le dicen a MongoDB qué elemento del array debe modificar, en lugar de tocar todos.
+	opts := options.Update().SetArrayFilters(options.ArrayFilters{
 		Filters: []interface{}{bson.M{"e.excercise_id": idExercise}},
 	})
 
-	res, err := collection.UpdateOne( //y aca buscamos la rutina con su id y seteamos la linea de opciones anteriormente obtenidas
+	res, err := collection.UpdateOne(
 		context.TODO(),
 		bson.M{"_id": idRutine},
 		bson.M{"$set": set},
@@ -175,7 +233,7 @@ func (repository RoutineRepository) UpdateExerciseInRoutine(idRutine primitive.O
 }
 
 func (repository RoutineRepository) DeleteExerciseToRutine(rutineID primitive.ObjectID, exerciseID primitive.ObjectID) (*mongo.UpdateResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("routines")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("routines")
 
 	update := bson.M{
 		"$pull": bson.M{
@@ -204,15 +262,37 @@ func (repository RoutineRepository) DeleteExerciseToRutine(rutineID primitive.Ob
 	return result, nil
 }
 
-func (r RoutineRepository) ExistByRutineName(rutineName string) (bool, error) { //verificamos si existe algun usuario con el mismo nombre de ussuario y lo llamamos de UserService
-	collection := r.db.GetClient().Database("AppFitness").Collection("routines")
+func (r RoutineRepository) ExistByRutineName(rutineName string) (bool, error) {
+	collection := r.db.GetClient().Database(DatabaseName).Collection("routines")
 	filter := bson.M{"name": rutineName}
 
 	count, err := collection.CountDocuments(context.TODO(), filter)
-
 	if err != nil {
-		return false, fmt.Errorf("error al verificar nombre de usuario: %w", err)
+		return false, fmt.Errorf("error al verificar nombre de rutina: %w", err)
 	}
 
 	return count > 0, err
+}
+
+func (r RoutineRepository) ExistByRoutineNameForUser(rutineName string, creatorID primitive.ObjectID, isTemplate bool) (bool, error) {
+	collection := r.db.GetClient().Database(DatabaseName).Collection("routines")
+	var filter bson.M
+	if isTemplate {
+		filter = bson.M{
+			"name":        bson.M{"$regex": primitive.Regex{Pattern: "^" + rutineName + "$", Options: "i"}},
+			"is_template": true,
+		}
+	} else {
+		filter = bson.M{
+			"name":            bson.M{"$regex": primitive.Regex{Pattern: "^" + rutineName + "$", Options: "i"}},
+			"creator_user_id": creatorID,
+			"is_template":     bson.M{"$ne": true},
+		}
+	}
+
+	count, err := collection.CountDocuments(context.TODO(), filter)
+	if err != nil {
+		return false, fmt.Errorf("error al verificar nombre de rutina: %w", err)
+	}
+	return count > 0, nil
 }

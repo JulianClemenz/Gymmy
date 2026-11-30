@@ -22,13 +22,13 @@ func NewUserHandler(userService services.UserInterface) *UserHandler {
 func (h *UserHandler) GetUsers(c *gin.Context) {
 	_, exist := c.Get("user_id")
 	if !exist {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"}) //401
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
 		return
 	}
 
 	collection, err := h.userService.GetUsers()
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"mensaje": "error al obtener usuarios"}) //Error 404
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "error al obtener usuarios"})
 		return
 	}
 
@@ -38,7 +38,7 @@ func (h *UserHandler) GetUsers(c *gin.Context) {
 func (h *UserHandler) GetUserByID(c *gin.Context) {
 	_, exist := c.Get("user_id")
 	if !exist {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"}) //401
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
 		return
 	}
 
@@ -46,7 +46,7 @@ func (h *UserHandler) GetUserByID(c *gin.Context) {
 	user, err := h.userService.GetUserByID(id)
 	if err != nil {
 		if strings.Contains(err.Error(), "no se encontró") {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()}) //Error 404
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "error interno al obtener cliente"})
@@ -62,21 +62,20 @@ func (h *UserHandler) PostUser(c *gin.Context) {
 		return
 	}
 
-	resultado, err := h.userService.PostUser(&user) // dependiendo el error lanzamos un status
+	resultado, err := h.userService.PostUser(&user)
 	if err != nil {
 		msg := err.Error()
 		switch {
-		case strings.Contains(msg, "ya existe"): // email o username duplicados / eror 409
+		case strings.Contains(msg, "ya existe"):
 			c.JSON(http.StatusConflict, gin.H{"error": msg})
 			return
 		case strings.Contains(msg, "no se pudo verificar"),
 			strings.Contains(msg, "error al insertar usuario"),
 			strings.Contains(msg, "hashear contraseña"):
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "error interno al registrar usuario"}) //error 500
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "error interno al registrar usuario"})
 			return
 		default:
-			//  validaciones de negocio
-			c.JSON(http.StatusBadRequest, gin.H{"error": msg}) // error 400
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 			return
 		}
 	}
@@ -86,9 +85,8 @@ func (h *UserHandler) PostUser(c *gin.Context) {
 
 func (h *UserHandler) PutUser(c *gin.Context) {
 	var user dto.UserModifyDTO
-
 	if err := c.ShouldBindJSON(&user); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()}) //400
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -100,23 +98,14 @@ func (h *UserHandler) PutUser(c *gin.Context) {
 		case strings.Contains(msg, "datos vacíos"),
 			strings.Contains(msg, "inválid"),
 			strings.Contains(msg, "no puede ser menor a 0"):
-			c.JSON(http.StatusBadRequest, gin.H{"error": msg}) // error 400
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 			return
-
 		case strings.Contains(msg, "ya existe"):
-			c.JSON(http.StatusConflict, gin.H{"error": msg}) // eror 409
+			c.JSON(http.StatusConflict, gin.H{"error": msg})
 			return
-
 		case strings.Contains(msg, "no existe ningun usuario"):
-			c.JSON(http.StatusNotFound, gin.H{"error": msg}) //Error 404
+			c.JSON(http.StatusNotFound, gin.H{"error": msg})
 			return
-
-		case strings.Contains(msg, "no se pudo verificar"),
-			strings.Contains(msg, "error al buscar usuario"),
-			strings.Contains(msg, "error al modificar usuario"):
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "error interno al modificar usuario"}) //error 500
-			return
-
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
 			return
@@ -126,10 +115,37 @@ func (h *UserHandler) PutUser(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
+func (h *UserHandler) PostWeightEntry(c *gin.Context) {
+	authID, exist := c.Get("user_id")
+	if !exist {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
+		return
+	}
+	targetID := c.Param("id")
+	role, _ := c.Get("role")
+	if authID.(string) != targetID && role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "No tienes permiso para modificar otro perfil"})
+		return
+	}
+
+	var req dto.WeightEntryRequestDTO
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	res, err := h.userService.AddWeightEntry(targetID, &req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
 func (h *UserHandler) PasswordModify(c *gin.Context) {
 	var change dto.PasswordChange
 	if err := c.ShouldBindJSON(&change); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()}) //400
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	id := c.Param("id")
@@ -138,44 +154,26 @@ func (h *UserHandler) PasswordModify(c *gin.Context) {
 	if err != nil {
 		msg := err.Error()
 		switch {
-		// Autenticación
 		case strings.Contains(msg, "contraseña no coincide"):
-			c.JSON(http.StatusUnauthorized, gin.H{"error": msg}) // 401
+			c.JSON(http.StatusUnauthorized, gin.H{"error": msg})
 			return
-
-		// Reglas de negocio
 		case strings.Contains(msg, "la nueva contraseña no pued ser igual"),
 			strings.Contains(msg, "la nueva contraseña y su confirmacion no se iguales"):
-			c.JSON(http.StatusBadRequest, gin.H{"error": msg}) // 400
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 			return
-
-		// No se encuentra
 		case strings.Contains(msg, "no se encontro ningun usuario"):
-			c.JSON(http.StatusNotFound, gin.H{"error": msg}) // 404
+			c.JSON(http.StatusNotFound, gin.H{"error": msg})
 			return
-
-		// Errores internos
-		case strings.Contains(msg, "error al obtener usuario por id"),
-			strings.Contains(msg, "error al hashear contraseña"):
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "error interno al modificar contraseña"}) // 500
-			return
-
-		// Sin cambios
-		case strings.Contains(msg, "no se realizaron cambios"):
-			c.JSON(http.StatusConflict, gin.H{"error": msg}) // 409
-			return
-
 		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": msg}) // 500
+			c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
 			return
 		}
 	}
 
 	if !result {
-		c.JSON(http.StatusConflict, gin.H{"error": "Problema en lógica de negocio al intentar modificar contraseña"}) // 409
+		c.JSON(http.StatusConflict, gin.H{"error": "Problema en lógica de negocio al intentar modificar contraseña"})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"mensaje": "contraseña actualizada con exito"})
-
 }

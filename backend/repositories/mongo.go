@@ -24,7 +24,7 @@ func (mongoDB *MongoDB) GetClient() *mongo.Client {
 
 // La dejamos privada, se ejecuta cuando se crea el objeto
 func (mongoDB *MongoDB) Connect() error {
-	clientOptions := options.Client().ApplyURI("mongodb://localhost:27017")
+	clientOptions := options.Client().ApplyURI("mongodb://localhost:27019")
 
 	client, err := mongo.Connect(context.Background(), clientOptions)
 

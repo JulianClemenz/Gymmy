@@ -31,8 +31,8 @@ func NewSessionRepository(db DB) *SessionRepository {
 }
 
 func (repository SessionRepository) PostSession(session models.Session) (*mongo.InsertOneResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("sessions")
-	result, err := collection.InsertOne(nil, session)
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("sessions")
+	result, err := collection.InsertOne(context.TODO(), session)
 	if err != nil {
 		return result, fmt.Errorf("error al insertar la session en SessionRepository.PostSession(): %v", err)
 	}
@@ -40,7 +40,7 @@ func (repository SessionRepository) PostSession(session models.Session) (*mongo.
 }
 
 func (repository SessionRepository) GetSessions() ([]models.Session, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("sessions")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("sessions")
 	filter := bson.M{}
 
 	cursor, err := collection.Find(context.TODO(), filter)
@@ -58,7 +58,7 @@ func (repository SessionRepository) GetSessions() ([]models.Session, error) {
 }
 
 func (repository SessionRepository) GetSessionByID(id string) (models.Session, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("sessions")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("sessions")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
 		return models.Session{}, err
@@ -75,7 +75,7 @@ func (repository SessionRepository) GetSessionByID(id string) (models.Session, e
 }
 
 func (repository SessionRepository) PutSession(session models.Session) (*mongo.UpdateResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("sessions")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("sessions")
 	idStr := session.ID.Hex()
 	objectID, err := utils.GetObjectIDFromStringID(idStr)
 	if err != nil {
@@ -92,7 +92,7 @@ func (repository SessionRepository) PutSession(session models.Session) (*mongo.U
 }
 
 func (repository SessionRepository) DeleteSession(id string) (*mongo.DeleteResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("sessions")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("sessions")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func (repository SessionRepository) DeleteSession(id string) (*mongo.DeleteResul
 }
 
 func (repository SessionRepository) IsUserActive(userID string) (bool, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("sessions")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("sessions")
 	objectID, err := utils.GetObjectIDFromStringID(userID)
 	if err != nil {
 		return false, err // Error de formato de ID

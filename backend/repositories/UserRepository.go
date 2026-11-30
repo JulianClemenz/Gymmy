@@ -8,18 +8,20 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 )
 
-type UserRepositoryInterface interface { //contrato que define metodos para manejar usuarios
+type UserRepositoryInterface interface {
 	GetUsers() ([]models.User, error)
 	GetUsersByID(id string) (models.User, error)
 	GetUserByEmail(email string) (models.User, error)
 	PostUser(user models.User) (*mongo.InsertOneResult, error)
 	PutUser(user models.User) (*mongo.UpdateResult, error)
+	AddWeightEntry(id string, entry models.WeightEntry) (*mongo.UpdateResult, error)
 	UpdateNewPassword(dto dto.PasswordChange, id string) (modified int64, err error)
 	DeleteUser(id string) (*mongo.DeleteResult, error)
 	ExistByEmail(email string) (bool, error)
@@ -27,7 +29,7 @@ type UserRepositoryInterface interface { //contrato que define metodos para mane
 	ExistByUserNameExceptID(id string, userName string) (bool, error)
 }
 
-type UserRepository struct { //campo para la conexion a la base de datos
+type UserRepository struct {
 	db DB
 }
 
@@ -38,7 +40,7 @@ func NewUserRepository(db DB) *UserRepository {
 }
 
 func (repository UserRepository) PostUser(user models.User) (*mongo.InsertOneResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("users")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("users")
 	result, err := collection.InsertOne(context.TODO(), user)
 	if err != nil {
 		return result, fmt.Errorf("error al insertar el usuario en UserRepository.PostUser(): %v", err)
@@ -46,9 +48,9 @@ func (repository UserRepository) PostUser(user models.User) (*mongo.InsertOneRes
 	return result, err
 }
 
-func (repository UserRepository) GetUsers() ([]models.User, error) { //REVISAR Y AJUSTAR LA DEVOLUCION DE ERRORES
-	collection := repository.db.GetClient().Database("AppFitness").Collection("users")
-	filter := bson.M{} //filtro vacio para traer todos los documentos
+func (repository UserRepository) GetUsers() ([]models.User, error) {
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("users")
+	filter := bson.M{}
 
 	cursor, err := collection.Find(context.TODO(), filter)
 	if err != nil {
@@ -73,7 +75,7 @@ func (repository UserRepository) GetUsers() ([]models.User, error) { //REVISAR Y
 }
 
 func (repository UserRepository) GetUsersByID(id string) (models.User, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("users")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("users")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
 		return models.User{}, fmt.Errorf("ID de formato inválido")
@@ -94,8 +96,8 @@ func (repository UserRepository) GetUsersByID(id string) (models.User, error) {
 	return user, err
 }
 
-func (repository UserRepository) GetUserByEmail(email string) (models.User, error) { //para recuperar usuario por email en el login y recuperar ids en service
-	collection := repository.db.GetClient().Database("AppFitness").Collection("users")
+func (repository UserRepository) GetUserByEmail(email string) (models.User, error) {
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("users")
 	filter := bson.M{"email": email}
 
 	result := collection.FindOne(context.TODO(), filter)
@@ -103,24 +105,39 @@ func (repository UserRepository) GetUserByEmail(email string) (models.User, erro
 	var user models.User
 	err := result.Decode(&user)
 	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return models.User{}, mongo.ErrNoDocuments
+		}
 		return models.User{}, fmt.Errorf("error al obtener el usuario en UserRepository.GetUserByEmail(): %v", err)
 	}
 	return user, nil
 }
 
 func (repository UserRepository) PutUser(user models.User) (*mongo.UpdateResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("users")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("users")
 	filter := bson.M{"_id": user.ID}
 
-	entity := bson.M{"$set": bson.M{
-		"user_name":  user.UserName,
-		"email":      user.Email,
-		"role":       user.Role,
-		"weight":     user.Weight,
-		"height":     user.Height,
-		"experience": user.Experience,
-		"objetive":   user.Objetive,
-	}}
+	setFields := bson.M{
+		"user_name":    user.UserName,
+		"email":        user.Email,
+		"role":         user.Role,
+		"weight":       user.Weight,
+		"height":       user.Height,
+		"experience":   user.Experience,
+		"objetive":     user.Objetive,
+		"edition_date": time.Now(),
+	}
+	if strings.TrimSpace(user.Name) != "" {
+		setFields["name"] = user.Name
+	}
+	if strings.TrimSpace(user.LastName) != "" {
+		setFields["last_name"] = user.LastName
+	}
+	if user.WeeklyGoal > 0 {
+		setFields["weekly_goal"] = user.WeeklyGoal
+	}
+
+	entity := bson.M{"$set": setFields}
 	result, err := collection.UpdateOne(context.TODO(), filter, entity)
 	if err != nil {
 		return nil, err
@@ -128,8 +145,27 @@ func (repository UserRepository) PutUser(user models.User) (*mongo.UpdateResult,
 	return result, nil
 }
 
+func (repository UserRepository) AddWeightEntry(id string, entry models.WeightEntry) (*mongo.UpdateResult, error) {
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("users")
+	objectID, err := utils.GetObjectIDFromStringID(id)
+	if err != nil {
+		return nil, fmt.Errorf("ID de formato inválido")
+	}
+
+	filter := bson.M{"_id": objectID}
+	update := bson.M{
+		"$push": bson.M{"weight_history": entry},
+		"$set": bson.M{
+			"weight":       entry.Weight,
+			"edition_date": time.Now(),
+		},
+	}
+
+	return collection.UpdateOne(context.TODO(), filter, update)
+}
+
 func (repository UserRepository) DeleteUser(id string) (*mongo.DeleteResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("users")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("users")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
 		return nil, err
@@ -144,12 +180,11 @@ func (repository UserRepository) DeleteUser(id string) (*mongo.DeleteResult, err
 	return result, err
 }
 
-func (r UserRepository) ExistByEmail(email string) (bool, error) { //verificamos si existe algun usuario con el mismo email y lo llamamos de UserService
-	collection := r.db.GetClient().Database("AppFitness").Collection("users")
+func (r UserRepository) ExistByEmail(email string) (bool, error) {
+	collection := r.db.GetClient().Database(DatabaseName).Collection("users")
 	filter := bson.M{"email": email}
 
 	count, err := collection.CountDocuments(context.TODO(), filter)
-
 	if err != nil {
 		return false, fmt.Errorf("error al verificar email: %w", err)
 	}
@@ -157,12 +192,11 @@ func (r UserRepository) ExistByEmail(email string) (bool, error) { //verificamos
 	return count > 0, err
 }
 
-func (r UserRepository) ExistByUserName(userName string) (bool, error) { //verificamos si existe algun usuario con el mismo nombre de ussuario y lo llamamos de UserService
-	collection := r.db.GetClient().Database("AppFitness").Collection("users")
+func (r UserRepository) ExistByUserName(userName string) (bool, error) {
+	collection := r.db.GetClient().Database(DatabaseName).Collection("users")
 	filter := bson.M{"user_name": userName}
 
 	count, err := collection.CountDocuments(context.TODO(), filter)
-
 	if err != nil {
 		return false, fmt.Errorf("error al verificar nombre de usuario: %w", err)
 	}
@@ -171,7 +205,7 @@ func (r UserRepository) ExistByUserName(userName string) (bool, error) { //verif
 }
 
 func (r UserRepository) ExistByUserNameExceptID(id string, userName string) (bool, error) {
-	collection := r.db.GetClient().Database("AppFitness").Collection("users")
+	collection := r.db.GetClient().Database(DatabaseName).Collection("users")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
 		return false, err
@@ -179,10 +213,9 @@ func (r UserRepository) ExistByUserNameExceptID(id string, userName string) (boo
 	filter := bson.M{
 		"user_name": userName,
 		"_id":       bson.M{"$ne": objectID},
-	} //con este filtro buscamos si existe algun email pero q no se el de nuestro email
+	}
 
 	count, err := collection.CountDocuments(context.TODO(), filter)
-
 	if err != nil {
 		return false, fmt.Errorf("error al verificar el nombre de usuario excepto el de nuestro id: %w", err)
 	}
@@ -191,7 +224,7 @@ func (r UserRepository) ExistByUserNameExceptID(id string, userName string) (boo
 }
 
 func (r *UserRepository) UpdateNewPassword(dto dto.PasswordChange, id string) (modified int64, err error) {
-	collection := r.db.GetClient().Database("AppFitness").Collection("users")
+	collection := r.db.GetClient().Database(DatabaseName).Collection("users")
 
 	ID, err := primitive.ObjectIDFromHex(strings.TrimSpace(id))
 	if err != nil {
@@ -199,17 +232,11 @@ func (r *UserRepository) UpdateNewPassword(dto dto.PasswordChange, id string) (m
 	}
 
 	filter := bson.M{"_id": ID}
-
 	update := bson.M{"$set": bson.M{"password": dto.NewPassword}}
 
-	res, err := collection.UpdateOne(
-		context.TODO(),
-		filter, // Usamos el filtro simplificado
-		update,
-	)
+	res, err := collection.UpdateOne(context.TODO(), filter, update)
 	if err != nil {
 		return 0, err
 	}
-	//devolvemos la cantidad  de documentos q fueron modificados
 	return res.ModifiedCount, nil
 }

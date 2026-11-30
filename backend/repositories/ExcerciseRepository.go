@@ -6,8 +6,10 @@ import (
 	"AppFitness/utils"
 	"context"
 	"fmt"
+	"regexp"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 )
 
@@ -21,7 +23,7 @@ type ExcerciseRepositoryInterface interface {
 	GetByFilters(filterDTO dto.ExerciseFilterDTO) ([]*models.Excercise, error)
 }
 
-type ExcerciseRepository struct { //campo para la conexion a la base de datos
+type ExcerciseRepository struct {
 	db DB
 }
 
@@ -32,7 +34,7 @@ func NewExcerciseRepository(db DB) *ExcerciseRepository {
 }
 
 func (repository ExcerciseRepository) PostExcercise(excercise models.Excercise) (*mongo.InsertOneResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("excercises")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("excercises")
 	resultado, err := collection.InsertOne(context.TODO(), excercise)
 	if err != nil {
 		return resultado, fmt.Errorf("error al insertar el ejercicio en ExcerciseRepository.PostExcercise(): %v", err)
@@ -41,11 +43,13 @@ func (repository ExcerciseRepository) PostExcercise(excercise models.Excercise) 
 }
 
 func (repository ExcerciseRepository) GetExcercises() ([]models.Excercise, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("excercises")
-	filtro := bson.M{} //filtro vacio para traer todos los documentos
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("excercises")
+	filtro := bson.M{}
 
 	cursor, err := collection.Find(context.TODO(), filtro)
-
+	if err != nil {
+		return nil, fmt.Errorf("error al consultar ejercicios: %v", err)
+	}
 	defer cursor.Close(context.Background())
 
 	var excercises []models.Excercise
@@ -62,10 +66,10 @@ func (repository ExcerciseRepository) GetExcercises() ([]models.Excercise, error
 }
 
 func (repository ExcerciseRepository) GetExcerciseByID(id string) (models.Excercise, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("excercises")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("excercises")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
-		return models.Excercise{}, fmt.Errorf("ID de formato inválido") // Devuelve error 400
+		return models.Excercise{}, fmt.Errorf("ID de formato inválido")
 	}
 	filtro := bson.M{"_id": objectID}
 
@@ -80,7 +84,7 @@ func (repository ExcerciseRepository) GetExcerciseByID(id string) (models.Excerc
 }
 
 func (repository ExcerciseRepository) PutExcercise(excercise models.Excercise) (*mongo.UpdateResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("excercises")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("excercises")
 	filtro := bson.M{"_id": excercise.ID}
 
 	entity := bson.M{"$set": bson.M{
@@ -102,10 +106,10 @@ func (repository ExcerciseRepository) PutExcercise(excercise models.Excercise) (
 }
 
 func (repository ExcerciseRepository) DeleteExcercise(id string) (*mongo.DeleteResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("excercises")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("excercises")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
-		return nil, fmt.Errorf("ID de formato inválido") // Devuelve error 400
+		return nil, fmt.Errorf("ID de formato inválido")
 	}
 	filtro := bson.M{"_id": objectID}
 
@@ -117,8 +121,8 @@ func (repository ExcerciseRepository) DeleteExcercise(id string) (*mongo.DeleteR
 }
 
 func (r ExcerciseRepository) ExistByName(name string) (bool, error) {
-	collection := r.db.GetClient().Database("AppFitness").Collection("excercises")
-	filter := bson.M{"name": name}
+	collection := r.db.GetClient().Database(DatabaseName).Collection("excercises")
+	filter := bson.M{"name": bson.M{"$regex": primitive.Regex{Pattern: "^" + regexp.QuoteMeta(name) + "$", Options: "i"}}}
 
 	count, err := collection.CountDocuments(context.TODO(), filter)
 	if err != nil {
@@ -129,33 +133,35 @@ func (r ExcerciseRepository) ExistByName(name string) (bool, error) {
 }
 
 func (repository ExcerciseRepository) GetByFilters(filterDTO dto.ExerciseFilterDTO) ([]*models.Excercise, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("excercises")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("excercises")
 	filter := bson.M{}
 	if filterDTO.Name != "" {
-		filter["name"] = filterDTO.Name
+		filter["name"] = bson.M{"$regex": primitive.Regex{Pattern: regexp.QuoteMeta(filterDTO.Name), Options: "i"}}
 	}
 	if filterDTO.Category != "" {
-		filter["category"] = filterDTO.Category
+		filter["category"] = bson.M{"$regex": primitive.Regex{Pattern: "^" + regexp.QuoteMeta(filterDTO.Category) + "$", Options: "i"}}
 	}
 	if filterDTO.MuscleGroup != "" {
-		filter["main_muscle_group"] = filterDTO.MuscleGroup
+		filter["main_muscle_group"] = bson.M{"$regex": primitive.Regex{Pattern: regexp.QuoteMeta(filterDTO.MuscleGroup), Options: "i"}}
+	}
+	if filterDTO.Difficulty != "" {
+		filter["difficult_level"] = bson.M{"$regex": primitive.Regex{Pattern: "^" + regexp.QuoteMeta(filterDTO.Difficulty) + "$", Options: "i"}}
 	}
 
 	result, err := collection.Find(context.TODO(), filter)
 	if err != nil {
-		return nil, fmt.Errorf("erro al buscar ejercicios: %v", err)
+		return nil, fmt.Errorf("error al buscar ejercicios: %v", err)
 	}
 	defer result.Close(context.TODO())
 
 	var excercises []*models.Excercise
 	for result.Next(context.TODO()) {
 		var e models.Excercise
-		if err := result.Decode(&e); err != nil { //decode deseriaiza el formato interno de mongo a el formato de model q nosotros tenemos (bson-->struct)
+		if err := result.Decode(&e); err != nil {
 			return nil, err
 		}
 		excercises = append(excercises, &e)
 	}
 
 	return excercises, nil
-
 }

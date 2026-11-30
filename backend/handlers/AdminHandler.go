@@ -3,7 +3,6 @@ package handlers
 import (
 	"AppFitness/services"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -27,21 +26,8 @@ func (h *AdminHandler) GetGlobalStats(c *gin.Context) {
 
 	result, err := h.AdminService.GetGlobalStats()
 	if err != nil {
-		msg := err.Error()
-		switch {
-		case strings.Contains(msg, "vacio"):
-			// El service indica que no hay datos (len == 0)
-			c.Status(http.StatusNoContent) // 204
-			return
-
-		case strings.Contains(msg, "error al recuperar rutinas"):
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "error interno al obtener estadísticas globales"}) // 500
-			return
-
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
-			return
-		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
 	}
 
 	c.JSON(http.StatusOK, result)
@@ -56,27 +42,49 @@ func (h *AdminHandler) GetLogs(c *gin.Context) {
 
 	result, count, err := h.AdminService.GetLogs()
 	if err != nil {
-		msg := err.Error()
-		switch {
-		case strings.Contains(msg, "vacio"):
-			// No hay usuarios registrados
-			c.Status(http.StatusNoContent) // 204
-			return
-
-		case strings.Contains(msg, "error al recuperar users"):
-			// Error interno (DB o repositorio)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "error interno al obtener logs de usuarios"}) // 500
-			return
-
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
-			return
-		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
 	}
 
-	// Éxito: devolvemos la lista de usuarios + cantidad
 	c.JSON(http.StatusOK, gin.H{
 		"total": count,
 		"users": result,
 	})
+}
+
+func (h *AdminHandler) GetOverviewAnalytics(c *gin.Context) {
+	rangeKey := c.DefaultQuery("range", "30d")
+	res, err := h.AdminService.GetOverviewAnalytics(rangeKey)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *AdminHandler) GetCatalogAnalytics(c *gin.Context) {
+	res, err := h.AdminService.GetCatalogAnalytics()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *AdminHandler) GetDemographicsAnalytics(c *gin.Context) {
+	res, err := h.AdminService.GetDemographicsAnalytics()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *AdminHandler) PostSeed(c *gin.Context) {
+	res, err := h.AdminService.RunDemoSeed()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
 }

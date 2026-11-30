@@ -31,8 +31,8 @@ func NewWorkoutRepository(db DB) *WorkoutRepository {
 }
 
 func (repository WorkoutRepository) PostWorkout(workout models.Workout) (*mongo.InsertOneResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("workouts")
-	result, err := collection.InsertOne(nil, workout)
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("workouts")
+	result, err := collection.InsertOne(context.TODO(), workout)
 	if err != nil {
 		return result, fmt.Errorf("error al insertar el workout en WorkoutRepository.PostWorkout(): %v", err)
 	}
@@ -40,7 +40,7 @@ func (repository WorkoutRepository) PostWorkout(workout models.Workout) (*mongo.
 }
 
 func (repository WorkoutRepository) GetWorkouts() ([]models.Workout, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("workouts")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("workouts")
 	filter := bson.M{}
 
 	cursor, err := collection.Find(context.TODO(), filter)
@@ -59,7 +59,7 @@ func (repository WorkoutRepository) GetWorkouts() ([]models.Workout, error) {
 }
 
 func (repository WorkoutRepository) GetWorkoutByID(id string) (models.Workout, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("workouts")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("workouts")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
 		return models.Workout{}, err
@@ -80,7 +80,7 @@ func (repository WorkoutRepository) GetWorkoutByID(id string) (models.Workout, e
 }
 
 func (repository WorkoutRepository) PutWorkout(workout models.Workout) (*mongo.UpdateResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("workouts")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("workouts")
 	filter := bson.M{"_id": workout.ID}
 	entity := bson.M{"$set": workout}
 
@@ -92,7 +92,7 @@ func (repository WorkoutRepository) PutWorkout(workout models.Workout) (*mongo.U
 }
 
 func (repository WorkoutRepository) DeleteWorkout(id string) (*mongo.DeleteResult, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("workouts")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("workouts")
 	objectID, err := utils.GetObjectIDFromStringID(id)
 	if err != nil {
 		return nil, err
@@ -106,7 +106,7 @@ func (repository WorkoutRepository) DeleteWorkout(id string) (*mongo.DeleteResul
 }
 
 func (repository WorkoutRepository) GetWorkoutsByUserID(userID string) ([]models.Workout, error) {
-	collection := repository.db.GetClient().Database("AppFitness").Collection("workouts")
+	collection := repository.db.GetClient().Database(DatabaseName).Collection("workouts")
 	userObjectID, err := utils.GetObjectIDFromStringID(userID)
 	if err != nil {
 		return nil, err

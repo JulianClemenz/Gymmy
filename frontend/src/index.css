@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg-canvas: #f5f5f7;
+    --bg-elevated: rgba(255, 255, 255, 0.82);
+    --bg-card: #ffffff;
+    --bg-subtle: rgba(118, 118, 128, 0.09);
+    --border-hairline: rgba(0, 0, 0, 0.07);
+    --border-specular: rgba(255, 255, 255, 0.75);
+    --text-primary: #1d1d1f;
+    --text-secondary: #6e6e73;
+    --text-tertiary: #86868b;
+    --glass-dock: rgba(255, 255, 255, 0.72);
+    --shadow-apple: 0 8px 30px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.03);
+    --shadow-dock: 0 18px 44px rgba(0, 0, 0, 0.12), 0 2px 10px rgba(0, 0, 0, 0.06);
+  }
+
+  .dark {
+    --bg-canvas: #000000;
+    --bg-elevated: rgba(28, 28, 30, 0.78);
+    --bg-card: #1c1c1e;
+    --bg-subtle: rgba(118, 118, 128, 0.22);
+    --border-hairline: rgba(255, 255, 255, 0.09);
+    --border-specular: rgba(255, 255, 255, 0.14);
+    --text-primary: #f5f5f7;
+    --text-secondary: #a1a1a6;
+    --text-tertiary: #6e6e73;
+    --glass-dock: rgba(28, 28, 30, 0.72);
+    --shadow-apple: 0 12px 36px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(255, 255, 255, 0.04) inset;
+    --shadow-dock: 0 22px 50px rgba(0, 0, 0, 0.72), 0 0.5px 0 rgba(255, 255, 255, 0.16) inset;
+  }
+
+  html {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    transition: background-color 280ms cubic-bezier(0.22, 1, 0.36, 1), color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    overflow-x: hidden;
+  }
+}
+
+/* Apple Liquid Glass & Surface Utilities */
+.apple-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-apple);
+  border-radius: 1.5rem;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease, background-color 240ms ease;
+}
+
+.apple-glass {
+  background: var(--glass-dock);
+  backdrop-filter: saturate(190%) blur(26px);
+  -webkit-backdrop-filter: saturate(190%) blur(26px);
+  border: 1px solid var(--border-specular);
+  box-shadow: var(--shadow-dock);
+}
+
+.apple-pill-input {
+  background: var(--bg-subtle);
+  border: 1px solid transparent;
+  border-radius: 0.95rem;
+  color: var(--text-primary);
+  transition: all 180ms ease;
+}
+
+.apple-pill-input:focus {
+  outline: none;
+  border-color: #007AFF;
+  background: var(--bg-card);
+  box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.16);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(134, 134, 139, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(134, 134, 139, 0.45);
+}

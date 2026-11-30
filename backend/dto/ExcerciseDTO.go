@@ -6,12 +6,8 @@ import (
 	"time"
 )
 
-// ExcerciseRegisterDTO
-// ExcerciseResponseDTO
-// ExcerciseModifyDTO
-
 type ExcerciseRegisterDTO struct {
-	CreatorUserID   string
+	CreatorUserID   string `json:"-"`
 	Name            string `json:"name" bson:"name" binding:"required"`
 	Description     string `json:"description" bson:"description" binding:"required"`
 	Category        string `json:"category" bson:"category" binding:"required"`
@@ -22,6 +18,7 @@ type ExcerciseRegisterDTO struct {
 }
 
 func GetModelExcerciseRegister(excercise *ExcerciseRegisterDTO) *models.Excercise {
+	now := time.Now()
 	return &models.Excercise{
 		Name:            excercise.Name,
 		Description:     excercise.Description,
@@ -30,22 +27,26 @@ func GetModelExcerciseRegister(excercise *ExcerciseRegisterDTO) *models.Excercis
 		DifficultLevel:  excercise.DifficultLevel,
 		Example:         excercise.Example,
 		Instructions:    excercise.Instructions,
+		CreationDate:    now,
+		EditionDate:     now,
 	}
 }
 
 type ExcerciseResponseDTO struct {
-	ID              string `json:"id"`
-	Name            string
-	Description     string
-	CreatorUserID   string
-	Category        string
-	MainMuscleGroup string
-	DifficultLevel  string
-	Example         string
-	Instructions    string
-	EditionDate     time.Time
-	EliminationDate time.Time
-	CreationDate    time.Time
+	ID                   string    `json:"id"`
+	Name                 string    `json:"name"`
+	Description          string    `json:"description"`
+	CreatorUserID        string    `json:"creator_user_id"`
+	Category             string    `json:"category"`
+	MainMuscleGroup      string    `json:"main_muscle_group"`
+	DifficultLevel       string    `json:"difficult_level"`
+	Example              string    `json:"example"`
+	Instructions         string    `json:"instructions"`
+	RecommendationReason string    `json:"recommendation_reason,omitempty"`
+	MatchScore           int       `json:"match_score,omitempty"`
+	EditionDate          time.Time `json:"edition_date"`
+	EliminationDate      time.Time `json:"elimination_date,omitempty"`
+	CreationDate         time.Time `json:"creation_date"`
 }
 
 func NewExcerciseResponseDTO(excercise models.Excercise) *ExcerciseResponseDTO {
@@ -66,7 +67,7 @@ func NewExcerciseResponseDTO(excercise models.Excercise) *ExcerciseResponseDTO {
 }
 
 type ExcerciseModifyDTO struct {
-	ID              string
+	ID              string `json:"-"`
 	Name            string `json:"name" binding:"required"`
 	Description     string `json:"description" binding:"required"`
 	Category        string `json:"category" binding:"required"`
@@ -89,19 +90,21 @@ func GetModelExcerciseModify(excercise *ExcerciseModifyDTO) *models.Excercise {
 }
 
 type ExcerciseModifyResponseDTO struct {
-	Name            string
-	Description     string
-	CreatorUserID   string
-	Category        string
-	MainMuscleGroup string
-	DifficultLevel  string
-	Example         string
-	Instructions    string
-	EditionDate     time.Time
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Description     string    `json:"description"`
+	CreatorUserID   string    `json:"creator_user_id"`
+	Category        string    `json:"category"`
+	MainMuscleGroup string    `json:"main_muscle_group"`
+	DifficultLevel  string    `json:"difficult_level"`
+	Example         string    `json:"example"`
+	Instructions    string    `json:"instructions"`
+	EditionDate     time.Time `json:"edition_date"`
 }
 
 func NewExcerciseModifyResponseDTO(excercise models.Excercise) *ExcerciseModifyResponseDTO {
 	return &ExcerciseModifyResponseDTO{
+		ID:              utils.GetStringIDFromObjectID(excercise.ID),
 		Name:            excercise.Name,
 		Description:     excercise.Description,
 		CreatorUserID:   utils.GetStringIDFromObjectID(excercise.CreatorUserID),
@@ -115,7 +118,8 @@ func NewExcerciseModifyResponseDTO(excercise models.Excercise) *ExcerciseModifyR
 }
 
 type ExerciseFilterDTO struct {
-	Name        string `json:"name,omitempty"`
-	Category    string `json:"category,omitempty"`
-	MuscleGroup string `json:"muscle_group,omitempty"`
+	Name        string `form:"name" json:"name,omitempty"`
+	Category    string `form:"category" json:"category,omitempty"`
+	MuscleGroup string `form:"muscle_group" json:"muscle_group,omitempty"`
+	Difficulty  string `form:"difficulty" json:"difficulty,omitempty"`
 }
