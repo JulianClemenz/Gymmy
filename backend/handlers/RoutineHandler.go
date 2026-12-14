@@ -221,7 +221,8 @@ func (h *RoutineHandler) AddExcerciseToRoutine(c *gin.Context) {
 	if err != nil {
 		msg := err.Error()
 		switch {
-		case strings.Contains(msg, "Al no ser el creador"):
+		case strings.Contains(msg, "Al no ser el creador"),
+			strings.Contains(msg, "protegid"):
 			c.JSON(http.StatusForbidden, gin.H{"error": msg})
 			return
 		case strings.Contains(msg, "no existe"):
@@ -300,7 +301,8 @@ func (h *RoutineHandler) DeleteRoutine(c *gin.Context) {
 		case strings.Contains(msg, "no existe ninguna rutina"):
 			c.JSON(http.StatusNotFound, gin.H{"error": msg})
 			return
-		case strings.Contains(msg, "Al no ser el creador"):
+		case strings.Contains(msg, "Al no ser el creador"),
+			strings.Contains(msg, "protegid"):
 			c.JSON(http.StatusForbidden, gin.H{"error": msg})
 			return
 		default:

@@ -112,6 +112,17 @@ func (s *UserService) PutUser(newData *dto.UserModifyDTO) (*dto.UserResponseDTO,
 		return nil, fmt.Errorf("no existe ningun usuario con ese ID")
 	}
 
+	if IsProtectedDemoEmail(existingUser.Email) {
+		if strings.TrimSpace(newData.Email) != "" && !strings.EqualFold(strings.TrimSpace(newData.Email), existingUser.Email) {
+			return nil, fmt.Errorf("el email y rol de las cuentas demo están protegidos")
+		}
+		if strings.TrimSpace(newData.Role) != "" && strings.TrimSpace(newData.Role) != string(existingUser.Role) {
+			return nil, fmt.Errorf("el email y rol de las cuentas demo están protegidos")
+		}
+		newData.Email = existingUser.Email
+		newData.Role = string(existingUser.Role)
+	}
+
 	newData.UserName = strings.TrimSpace(newData.UserName)
 	if newData.UserName == "" {
 		newData.UserName = existingUser.UserName
@@ -202,6 +213,9 @@ func (s *UserService) PasswordModify(dto dto.PasswordChange, id string) (bool, e
 
 	if userDB.ID.IsZero() {
 		return false, fmt.Errorf("no se encontro ningun usuario con ese ID")
+	}
+	if IsProtectedDemoEmail(userDB.Email) {
+		return false, fmt.Errorf("las cuentas demo tienen la contraseña protegida")
 	}
 	err = bcrypt.CompareHashAndPassword([]byte(userDB.Password), []byte(current))
 	if err != nil {

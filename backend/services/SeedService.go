@@ -7,10 +7,61 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
+
+const DemoSeedWorkoutNotes = "Excelente sesión, cuidando la técnica y controlando el tempo."
+
+var protectedDemoEmails = map[string]bool{
+	"admin@gymmy.app":     true,
+	"mateo@gymmy.app":     true,
+	"valentina@gymmy.app": true,
+	"lucas@gymmy.app":     true,
+	"camila@gymmy.app":    true,
+	"tomas@gymmy.app":     true,
+	"julieta@gymmy.app":   true,
+}
+
+var protectedSeedExercises = map[string]bool{
+	"Press de Banca Plano":           true,
+	"Sentadilla Libre con Barra":     true,
+	"Peso Muerto Rumano":             true,
+	"Dominadas Pronas":               true,
+	"Jalón al Pecho en Polea":        true,
+	"Press Militar con Mancuernas":   true,
+	"Elevaciones Laterales":          true,
+	"Remo con Barra":                 true,
+	"Prensa de Piernas 45°":          true,
+	"Curl de Bíceps con Barra Z":     true,
+	"Extensión de Tríceps en Polea":  true,
+	"Plancha Abdominal Isométrica":   true,
+	"HIIT en Cinta o AirBike":        true,
+	"Movilidad Torácica y Cadera":    true,
+	"Sentadilla Pistol Asistida":     true,
+	"Turkish Get-Up con Kettlebell":  true,
+}
+
+var protectedSeedTemplates = map[string]bool{
+	"Full Body Esencial":        true,
+	"Upper Push & Hipertrofia":  true,
+	"Pierna & Cadena Posterior": true,
+	"Metabolic Burn & Cardio":   true,
+}
+
+func IsProtectedDemoEmail(email string) bool {
+	return protectedDemoEmails[strings.ToLower(strings.TrimSpace(email))]
+}
+
+func IsProtectedSeedExercise(name string) bool {
+	return protectedSeedExercises[strings.TrimSpace(name)]
+}
+
+func IsProtectedSeedTemplate(name string) bool {
+	return protectedSeedTemplates[strings.TrimSpace(name)]
+}
 
 type SeedResultDTO struct {
 	CreatedUsers     int    `json:"created_users"`
@@ -522,7 +573,7 @@ func (s *SeedService) EnsureDemoSeed() (*SeedResultDTO, error) {
 				Exercises:       wExercises,
 				DurationSeconds: 2700 + (wIdx%5)*300, // 45 a 65 min
 				RPE:             7 + (wIdx % 3),       // RPE 7-9
-				Notes:           "Excelente sesión, cuidando la técnica y controlando el tempo.",
+				Notes:           DemoSeedWorkoutNotes,
 				TotalVolume:     math.Round(totalVol*10) / 10,
 				Date:            wDate,
 			}

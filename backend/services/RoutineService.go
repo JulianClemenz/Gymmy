@@ -475,6 +475,16 @@ func (service *RoutineService) DeleteRoutine(id string, idEditor string, isAdmin
 	if exist.ID.IsZero() {
 		return false, fmt.Errorf("no existe ninguna rutina con ese ID")
 	}
+	if exist.IsTemplate && IsProtectedSeedTemplate(exist.Name) {
+		return false, fmt.Errorf("las plantillas oficiales de la demo están protegidas contra eliminación")
+	}
+	if !exist.IsTemplate && service.UserRepository != nil {
+		if owner, uErr := service.UserRepository.GetUsersByID(exist.CreatorUserID.Hex()); uErr == nil && IsProtectedDemoEmail(owner.Email) {
+			if !exist.CreationDate.IsZero() && time.Since(exist.CreationDate) > 24*time.Hour {
+				return false, fmt.Errorf("las rutinas base de la cuenta demo están protegidas contra eliminación")
+			}
+		}
+	}
 	adminBypass := len(isAdmin) > 0 && isAdmin[0]
 	idCreator := utils.GetStringIDFromObjectID(exist.CreatorUserID)
 

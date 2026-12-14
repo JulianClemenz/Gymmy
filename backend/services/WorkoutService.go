@@ -183,6 +183,13 @@ func (ws WorkoutService) DeleteWorkout(delete dto.WorkoutDeleteDTO) error {
 	if delete.UserID != workout.UserID.Hex() {
 		return fmt.Errorf("al no ser el creador de dicho workout no tienes permisos para esta accion")
 	}
+	if ws.UserRepository != nil {
+		if owner, uErr := ws.UserRepository.GetUsersByID(workout.UserID.Hex()); uErr == nil && IsProtectedDemoEmail(owner.Email) {
+			if workout.Notes == DemoSeedWorkoutNotes {
+				return fmt.Errorf("los entrenamientos históricos de la demo están protegidos contra eliminación")
+			}
+		}
+	}
 
 	result, err := ws.WorkoutRepository.DeleteWorkout(delete.RoutineID)
 	if err != nil {

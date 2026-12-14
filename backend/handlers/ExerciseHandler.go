@@ -174,6 +174,10 @@ func (h *ExerciseHandler) DeleteExcercise(c *gin.Context) {
 	}
 
 	deleted, err := h.ExerciseService.DeleteExcercise(idExcercise)
+	if err != nil && strings.Contains(err.Error(), "protegid") {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil || !deleted {
 		c.JSON(http.StatusNotFound, gin.H{"error": "No se pudo eliminar el ejercicio o no fue encontrado"})
 		return

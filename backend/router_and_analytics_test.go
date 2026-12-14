@@ -265,4 +265,41 @@ func TestAnalyticsAndRouterRegistration(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("CORS preflight esperaba 204, obtuvo %d", rec.Code)
 	}
+
+	// Validar protecciones sobre cuentas y recursos demo
+	demoUID := primitive.NewObjectID()
+	demoExID := primitive.NewObjectID()
+	demoTplID := primitive.NewObjectID()
+
+	demoUserRepo := &mockUserRepo{users: []models.User{{
+		ID: demoUID, Name: "Mateo", Email: "mateo@gymmy.app", Role: models.Client,
+	}}}
+	demoExRepo := &mockExRepo{items: []models.Excercise{{
+		ID: demoExID, Name: "Press de Banca Plano", Category: models.Strength,
+	}}}
+	demoRoutineRepo := &mockRoutineRepo{routines: []*models.Routine{{
+		ID: demoTplID, Name: "Full Body Esencial", IsTemplate: true, CreatorUserID: demoUID,
+	}}}
+
+	userSvc := services.NewUserService(demoUserRepo)
+	if _, err := userSvc.PasswordModify(dto.PasswordChange{
+		CurrentPassword: "Gymmy1234", NewPassword: "Nueva1234", ConfirmPassword: "Nueva1234",
+	}, demoUID.Hex()); err == nil {
+		t.Fatalf("se esperaba bloqueo al cambiar contraseña de cuenta demo")
+	}
+	if _, err := userSvc.PutUser(&dto.UserModifyDTO{
+		ID: demoUID.Hex(), Email: "otro@correo.com", Role: string(models.Client),
+	}); err == nil {
+		t.Fatalf("se esperaba bloqueo al cambiar email de cuenta demo")
+	}
+
+	exSvc := services.NewExcerciseService(demoExRepo, demoUserRepo)
+	if _, err := exSvc.DeleteExcercise(demoExID.Hex()); err == nil {
+		t.Fatalf("se esperaba bloqueo al eliminar ejercicio base demo")
+	}
+
+	routSvc := services.NewRoutineService(demoRoutineRepo, demoExRepo, demoUserRepo)
+	if _, err := routSvc.DeleteRoutine(demoTplID.Hex(), demoUID.Hex(), true); err == nil {
+		t.Fatalf("se esperaba bloqueo al eliminar plantilla oficial demo")
+	}
 }

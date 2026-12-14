@@ -66,6 +66,9 @@ func (h *UserHandler) PostUser(c *gin.Context) {
 	if err != nil {
 		msg := err.Error()
 		switch {
+		case strings.Contains(msg, "protegid"):
+			c.JSON(http.StatusForbidden, gin.H{"error": msg})
+			return
 		case strings.Contains(msg, "ya existe"):
 			c.JSON(http.StatusConflict, gin.H{"error": msg})
 			return
@@ -99,6 +102,9 @@ func (h *UserHandler) PutUser(c *gin.Context) {
 			strings.Contains(msg, "inválid"),
 			strings.Contains(msg, "no puede ser menor a 0"):
 			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+			return
+		case strings.Contains(msg, "protegid"):
+			c.JSON(http.StatusForbidden, gin.H{"error": msg})
 			return
 		case strings.Contains(msg, "ya existe"):
 			c.JSON(http.StatusConflict, gin.H{"error": msg})
@@ -154,6 +160,9 @@ func (h *UserHandler) PasswordModify(c *gin.Context) {
 	if err != nil {
 		msg := err.Error()
 		switch {
+		case strings.Contains(msg, "protegid"):
+			c.JSON(http.StatusForbidden, gin.H{"error": msg})
+			return
 		case strings.Contains(msg, "contraseña no coincide"):
 			c.JSON(http.StatusUnauthorized, gin.H{"error": msg})
 			return

@@ -151,7 +151,8 @@ func (h *WorkoutHandler) DeleteWorkout(c *gin.Context) {
 		case strings.Contains(msg, "workout no encontrado"):
 			c.JSON(http.StatusNotFound, gin.H{"error": msg})
 			return
-		case strings.Contains(msg, "al no ser el creador"):
+		case strings.Contains(msg, "al no ser el creador"),
+			strings.Contains(msg, "protegid"):
 			c.JSON(http.StatusForbidden, gin.H{"error": msg})
 			return
 		default:

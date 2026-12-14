@@ -263,6 +263,9 @@ func (service *ExcerciseService) DeleteExcercise(id string) (bool, error) {
 	if result.ID.IsZero() {
 		return false, fmt.Errorf("no existe un ejercicio con el id proporcionado")
 	}
+	if IsProtectedSeedExercise(result.Name) {
+		return false, fmt.Errorf("los ejercicios base de la demo están protegidos contra eliminación")
+	}
 
 	deleteResult, err := service.ExcerciseRepository.DeleteExcercise(id)
 	if err != nil {
