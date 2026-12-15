@@ -1,13 +1,21 @@
 package main
 
 import (
+	"AppFitness/config"
+	"AppFitness/docs"
 	"AppFitness/handlers"
 	"AppFitness/middleware"
 	"AppFitness/repositories"
 	"AppFitness/services"
+	"AppFitness/utils"
+	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -15,16 +23,29 @@ import (
 func main() {
 	fmt.Println("Iniciando Gymmy Backend...")
 
-	// 1. Conexión a la Base de Datos
-	db := repositories.NewMongoDB()
+	// 0. Configuración y Secretos
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("Error de configuración: %v", err)
+	}
+	gin.SetMode(cfg.GinMode)
+	utils.ConfigureJWT(cfg.JWTSecret, cfg.AccessTokenTTL)
 
-	defer func() {
-		log.Println("Cerrando conexion con MongoDB...")
-		if err := db.Disconnect(); err != nil {
-			log.Fatalf("Error al desconectar MongoDB: %v", err)
-		}
-	}()
-	log.Println("Conectado a MongoDB exitosamente.")
+	// 1. Conexión a la Base de Datos e Índices
+	db, err := repositories.NewMongoDBWithConfig(cfg.MongoURI, cfg.MongoDBName)
+	if err != nil {
+		log.Fatalf("No se pudo conectar a MongoDB: %v", err)
+	}
+	log.Printf("Conectado a MongoDB exitosamente (DB: %s).", repositories.DatabaseName)
+
+	if err := repositories.EnsureIndexes(db); err != nil {
+		log.Printf("Aviso al verificar índices de MongoDB: %v", err)
+	} else {
+		log.Println("Índices de MongoDB verificados correctamente.")
+	}
+
+	// 1b. Caché Distribuida (Upstash Redis opcional con fallback transparente a MongoDB)
+	cacheClient := repositories.NewRedisCache(cfg.RedisURL)
 
 	// 2. Repositorios
 	userRepo := repositories.NewUserRepository(db)
@@ -33,13 +54,13 @@ func main() {
 	routineRepo := repositories.NewRoutineRepository(db)
 	workoutRepo := repositories.NewWorkoutRepository(db)
 
-	// 3. Servicios
+	// 3. Servicios (con Cache-Aside e invalidación por eventos)
 	authService := services.NewAuthService(userRepo, sessionRepo)
-	userService := services.NewUserService(userRepo)
-	exerciseService := services.NewExcerciseService(exerciseRepo, userRepo)
-	routineService := services.NewRoutineService(routineRepo, exerciseRepo, userRepo)
-	workoutService := services.NewWorkoutService(workoutRepo, routineRepo, userRepo, exerciseRepo)
-	adminService := services.NewAdminService(userRepo, exerciseRepo, routineRepo, sessionRepo, workoutRepo)
+	userService := services.NewUserService(userRepo).WithCache(cacheClient)
+	exerciseService := services.NewExcerciseService(exerciseRepo, userRepo).WithCache(cacheClient)
+	routineService := services.NewRoutineService(routineRepo, exerciseRepo, userRepo).WithCache(cacheClient)
+	workoutService := services.NewWorkoutService(workoutRepo, routineRepo, userRepo, exerciseRepo).WithCache(cacheClient)
+	adminService := services.NewAdminService(userRepo, exerciseRepo, routineRepo, sessionRepo, workoutRepo).WithCache(cacheClient)
 	seedService := services.NewSeedService(userRepo, exerciseRepo, routineRepo, workoutRepo, sessionRepo)
 
 	// Semilla idempotente inicial (conserva tus datos existentes y asegura datos demo para gráficos)
@@ -56,20 +77,25 @@ func main() {
 	routineHandler := handlers.NewRoutineHandler(routineService)
 	workoutHandler := handlers.NewWorkoutHadler(workoutService)
 	adminHandler := handlers.NewAdminHandler(adminService)
+	healthHandler := handlers.NewHealthHandler(db, cacheClient)
 
 	router := gin.Default()
-	router.Use(middleware.CORSMiddleware())
-
-	// Archivos estáticos y templates legacy preservados por compatibilidad
-	router.Static("/statics", "./statics")
-	router.LoadHTMLGlob("templates/*")
+	_ = router.SetTrustedProxies(nil)
+	router.Use(middleware.CORSMiddleware(cfg.AllowedOrigins...))
 
 	router.GET("/", func(c *gin.Context) {
-		c.HTML(http.StatusOK, "index.html", nil)
+		c.JSON(http.StatusOK, gin.H{
+			"app":     "Gymmy API",
+			"version": "2.0.0",
+			"status":  "online",
+			"health":  "/health",
+			"docs":    "/swagger",
+		})
 	})
-	router.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok", "app": "Gymmy"})
-	})
+
+	router.GET("/health", healthHandler.Check)
+	router.HEAD("/health", healthHandler.Check)
+	docs.RegisterRoutes(router)
 
 	// Rutas Públicas (Autenticación y Registro)
 	router.POST("/register", userHandler.PostUser)
@@ -153,7 +179,7 @@ func main() {
 		adminRoutes.GET("/stats/users", adminHandler.GetLogs)
 		adminRoutes.GET("/stats/exercises", adminHandler.GetGlobalStats)
 
-		// Nuevas analíticas avanzadas
+		// Analíticas avanzadas
 		adminRoutes.GET("/analytics/overview", adminHandler.GetOverviewAnalytics)
 		adminRoutes.GET("/analytics/catalog", adminHandler.GetCatalogAnalytics)
 		adminRoutes.GET("/analytics/demographics", adminHandler.GetDemographicsAnalytics)
@@ -166,8 +192,38 @@ func main() {
 		adminRoutes.DELETE("/templates/:id", routineHandler.DeleteRoutine)
 	}
 
-	log.Println("Servidor Gymmy escuchando en http://localhost:8080")
-	if err := router.Run(":8080"); err != nil {
-		log.Fatalf("Error al iniciar el servidor Gin: %v", err)
+	// 5. Servidor HTTP con Graceful Shutdown (SIGINT / SIGTERM para Render y Docker)
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
 	}
+
+	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		log.Printf("Servidor Gymmy escuchando en puerto :%s (modo: %s)", cfg.Port, cfg.GinMode)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Error al iniciar el servidor HTTP: %v", err)
+		}
+	}()
+
+	<-sigCtx.Done()
+	log.Println("Señal de apagado recibida, drenando conexiones HTTP...")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("Aviso al cerrar servidor HTTP: %v", err)
+	}
+
+	log.Println("Cerrando conexiones de Caché y MongoDB...")
+	if err := cacheClient.Close(); err != nil {
+		log.Printf("Aviso al cerrar caché Redis: %v", err)
+	}
+	if err := db.Disconnect(); err != nil {
+		log.Printf("Error al desconectar MongoDB: %v", err)
+	}
+	log.Println("Gymmy Backend detenido correctamente.")
 }

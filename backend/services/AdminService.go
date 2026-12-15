@@ -4,14 +4,11 @@ import (
 	"AppFitness/dto"
 	"AppFitness/models"
 	"AppFitness/repositories"
-	"AppFitness/utils"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
 	"time"
-
-	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 type AdminInterface interface {
@@ -30,6 +27,7 @@ type AdminService struct {
 	WorkoutRepository   repositories.WorkoutRepositoryInterface
 	SessionRepository   repositories.SessionRepositoryInterface
 	SeedService         *SeedService
+	Cache               repositories.CacheProvider
 }
 
 func NewAdminService(
@@ -57,44 +55,42 @@ func NewAdminService(
 	}
 }
 
+func (a *AdminService) WithCache(cache repositories.CacheProvider) *AdminService {
+	a.Cache = cache
+	return a
+}
+
 func (a *AdminService) RunDemoSeed() (*SeedResultDTO, error) {
 	if a.SeedService == nil {
 		return nil, fmt.Errorf("servicio seed no configurado")
 	}
-	return a.SeedService.EnsureDemoSeed()
+	res, err := a.SeedService.EnsureDemoSeed()
+	if err == nil && a.Cache != nil {
+		a.Cache.Delete(repositories.CacheKeyExercisesAll, repositories.CacheKeyRoutineTemplates)
+		a.Cache.DeleteByPrefix(repositories.CachePrefixAdminAnalytics)
+	}
+	return res, err
 }
 
 func (a *AdminService) GetGlobalStats() ([]*dto.TopUsedExcerciseDTO, error) {
-	routinesDB, err := a.RoutineRepository.GetRoutines()
+	cacheKey := repositories.AdminAnalyticsKey("global_stats")
+	if a.Cache != nil {
+		var cached []*dto.TopUsedExcerciseDTO
+		if a.Cache.GetJSON(cacheKey, &cached) && cached != nil {
+			return cached, nil
+		}
+	}
+
+	topList, err := a.RoutineRepository.AggregateTopUsedExercises()
 	if err != nil {
-		return nil, fmt.Errorf("error al recuperar rutinas")
+		return nil, fmt.Errorf("error al agregar ranking de ejercicios: %w", err)
 	}
-	if len(routinesDB) == 0 {
-		return []*dto.TopUsedExcerciseDTO{}, nil
+	if topList == nil {
+		topList = []*dto.TopUsedExcerciseDTO{}
 	}
-
-	counts := make(map[primitive.ObjectID]int)
-	for _, r := range routinesDB {
-		for _, e := range r.ExcerciseList {
-			counts[e.ExcerciseID]++
-		}
+	if a.Cache != nil {
+		a.Cache.SetJSON(cacheKey, topList, repositories.CacheTTLAdminAnalytics)
 	}
-
-	topList := make([]*dto.TopUsedExcerciseDTO, 0, len(counts))
-	for te, i := range counts {
-		excerciseName, _ := a.ExcerciseRepository.GetExcerciseByID(utils.GetStringIDFromObjectID(te))
-		topList = append(topList, &dto.TopUsedExcerciseDTO{
-			ExcerciseID:   utils.GetStringIDFromObjectID(te),
-			ExcerciseName: excerciseName.Name,
-			Count:         i,
-		})
-	}
-	sort.Slice(topList, func(i, j int) bool {
-		if topList[i].Count == topList[j].Count {
-			return topList[i].ExcerciseName < topList[j].ExcerciseName
-		}
-		return topList[i].Count > topList[j].Count
-	})
 	return topList, nil
 }
 
@@ -107,11 +103,16 @@ func (a *AdminService) GetLogs() ([]*dto.UserResponseDTO, int, error) {
 		return []*dto.UserResponseDTO{}, 0, nil
 	}
 
+	// 1 sola consulta agregada a sessions en vez de N consultas individuales por usuario
+	activeSet, err := a.SessionRepository.GetActiveUserIDs()
+	if err != nil {
+		activeSet = make(map[string]bool)
+	}
+
 	usersResponse := make([]*dto.UserResponseDTO, 0, len(usersDB))
 	for _, u := range usersDB {
 		userDTO := dto.NewUserResponseDTO(u)
-		isActive, err := a.SessionRepository.IsUserActive(u.ID.Hex())
-		userDTO.IsActive = err == nil && isActive
+		userDTO.IsActive = activeSet[u.ID.Hex()]
 		usersResponse = append(usersResponse, userDTO)
 	}
 
@@ -133,6 +134,14 @@ func (a *AdminService) GetOverviewAnalytics(rangeKey string) (*dto.AdminOverview
 		cutoff = now.AddDate(0, 0, -90)
 	default:
 		rangeKey = "all"
+	}
+
+	cacheKey := repositories.AdminAnalyticsKey("overview:" + rangeKey)
+	if a.Cache != nil {
+		var cached dto.AdminOverviewAnalyticsDTO
+		if a.Cache.GetJSON(cacheKey, &cached) {
+			return &cached, nil
+		}
 	}
 
 	users, err := a.UserRepository.GetUsers()
@@ -389,10 +398,20 @@ func (a *AdminService) GetOverviewAnalytics(rangeKey string) (*dto.AdminOverview
 		})
 	}
 
+	if a.Cache != nil {
+		a.Cache.SetJSON(cacheKey, res, repositories.CacheTTLAdminAnalytics)
+	}
 	return res, nil
 }
 
 func (a *AdminService) GetCatalogAnalytics() (*dto.AdminCatalogAnalyticsDTO, error) {
+	cacheKey := repositories.AdminAnalyticsKey("catalog")
+	if a.Cache != nil {
+		var cached dto.AdminCatalogAnalyticsDTO
+		if a.Cache.GetJSON(cacheKey, &cached) {
+			return &cached, nil
+		}
+	}
 	exercises, err := a.ExcerciseRepository.GetExcercises()
 	if err != nil {
 		return nil, err
@@ -553,10 +572,20 @@ func (a *AdminService) GetCatalogAnalytics() (*dto.AdminCatalogAnalyticsDTO, err
 		}
 	}
 
+	if a.Cache != nil {
+		a.Cache.SetJSON(cacheKey, out, repositories.CacheTTLAdminAnalytics)
+	}
 	return out, nil
 }
 
 func (a *AdminService) GetDemographicsAnalytics() (*dto.AdminDemographicsDTO, error) {
+	cacheKey := repositories.AdminAnalyticsKey("demographics")
+	if a.Cache != nil {
+		var cached dto.AdminDemographicsDTO
+		if a.Cache.GetJSON(cacheKey, &cached) {
+			return &cached, nil
+		}
+	}
 	users, err := a.UserRepository.GetUsers()
 	if err != nil {
 		return nil, err
@@ -767,7 +796,7 @@ func (a *AdminService) GetDemographicsAnalytics() (*dto.AdminDemographicsDTO, er
 		})
 	}
 
-	return &dto.AdminDemographicsDTO{
+	resDemo := &dto.AdminDemographicsDTO{
 		PeakWindowSummary:    peakSummary,
 		AvgBMI:               avgBMI,
 		PeakHeatmap:          cells,
@@ -775,5 +804,9 @@ func (a *AdminService) GetDemographicsAnalytics() (*dto.AdminDemographicsDTO, er
 		ByObjetive:           byObj,
 		ByAgeRange:           byAge,
 		ProgressByExperience: collective,
-	}, nil
+	}
+	if a.Cache != nil {
+		a.Cache.SetJSON(cacheKey, resDemo, repositories.CacheTTLAdminAnalytics)
+	}
+	return resDemo, nil
 }

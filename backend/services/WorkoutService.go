@@ -30,6 +30,7 @@ type WorkoutService struct {
 	RoutineRepository   repositories.RoutineRepositoryInterface
 	UserRepository      repositories.UserRepositoryInterface
 	ExcerciseRepository repositories.ExcerciseRepositoryInterface
+	Cache               repositories.CacheProvider
 }
 
 func NewWorkoutService(
@@ -44,6 +45,21 @@ func NewWorkoutService(
 		UserRepository:      userRepository,
 		ExcerciseRepository: excerciseRepository,
 	}
+}
+
+func (ws *WorkoutService) WithCache(cache repositories.CacheProvider) *WorkoutService {
+	ws.Cache = cache
+	return ws
+}
+
+func (ws WorkoutService) invalidateWorkoutCaches(userID string) {
+	if ws.Cache == nil {
+		return
+	}
+	if strings.TrimSpace(userID) != "" {
+		ws.Cache.DeleteByPrefix(repositories.UserAnalyticsPrefix(userID))
+	}
+	ws.Cache.DeleteByPrefix(repositories.CachePrefixAdminAnalytics)
 }
 
 func (ws WorkoutService) buildExerciseMap() map[string]models.Excercise {
@@ -112,6 +128,7 @@ func (ws WorkoutService) PostWorkout(workoutDTO *dto.WorkoutRegisterDTO) (*dto.W
 			resp.Exercises[i].Category = string(exDB.Category)
 		}
 	}
+	ws.invalidateWorkoutCaches(workoutDTO.UserID)
 	return resp, nil
 }
 
@@ -198,6 +215,7 @@ func (ws WorkoutService) DeleteWorkout(delete dto.WorkoutDeleteDTO) error {
 	if result.DeletedCount == 0 {
 		return fmt.Errorf("no se pudo eliminar el workout")
 	}
+	ws.invalidateWorkoutCaches(delete.UserID)
 	return nil
 }
 
@@ -349,6 +367,22 @@ func isoWeekStart(t time.Time) time.Time {
 }
 
 func (ws WorkoutService) GetAdvancedAnalytics(userID string, rangeKey string) (*dto.UserAdvancedAnalyticsDTO, error) {
+	switch rangeKey {
+	case "7d", "30d", "90d", "all":
+	case "":
+		rangeKey = "90d"
+	default:
+		rangeKey = "all"
+	}
+
+	cacheKey := repositories.UserAnalyticsKey(userID, rangeKey)
+	if ws.Cache != nil {
+		var cached dto.UserAdvancedAnalyticsDTO
+		if ws.Cache.GetJSON(cacheKey, &cached) {
+			return &cached, nil
+		}
+	}
+
 	user, err := ws.UserRepository.GetUsersByID(userID)
 	if err != nil || user.ID.IsZero() {
 		return nil, fmt.Errorf("usuario no encontrado")
@@ -844,6 +878,9 @@ func (ws WorkoutService) GetAdvancedAnalytics(userID string, rangeKey string) (*
 		})
 	}
 
+	if ws.Cache != nil {
+		ws.Cache.SetJSON(cacheKey, analytics, repositories.CacheTTLUserAnalytics)
+	}
 	return analytics, nil
 }
 
@@ -856,72 +893,9 @@ func (ws WorkoutService) GetWorkoutStats(userID string) (*dto.WorkoutStatsDTO, e
 		return nil, fmt.Errorf("No se encontro user")
 	}
 
-	workoutsUser, err := ws.WorkoutRepository.GetWorkoutsByUserID(userID)
+	stats, err := ws.WorkoutRepository.AggregateUserWorkoutStats(userID)
 	if err != nil {
 		return nil, fmt.Errorf("Error al obtener workouts")
 	}
-
-	status := &dto.WorkoutStatsDTO{
-		TotalWorkouts:    len(workoutsUser),
-		MostUsedRoutines: []dto.RoutineUsageDTO{},
-		ProgressOverTime: []dto.ProgressPointDTO{},
-		WeeklyFrequency:  0.0,
-	}
-
-	if len(workoutsUser) == 0 {
-		return status, nil
-	}
-
-	sort.Slice(workoutsUser, func(i, j int) bool {
-		return workoutsUser[i].Date.Before(workoutsUser[j].Date)
-	})
-
-	if len(workoutsUser) == 1 {
-		status.WeeklyFrequency = 1.0
-	} else {
-		primerWorkout := workoutsUser[0]
-		ultWorkout := workoutsUser[len(workoutsUser)-1]
-		dayDifference := ultWorkout.Date.Sub(primerWorkout.Date).Hours() / 24
-		if dayDifference < 1 {
-			status.WeeklyFrequency = float64(status.TotalWorkouts)
-		} else {
-			status.WeeklyFrequency = math.Round((float64(status.TotalWorkouts)/(dayDifference/7.0))*10) / 10
-		}
-	}
-
-	counts := make(map[string]int)
-	for _, w := range workoutsUser {
-		counts[w.RoutineName]++
-	}
-	for name, c := range counts {
-		status.MostUsedRoutines = append(status.MostUsedRoutines, dto.RoutineUsageDTO{
-			RoutineName: name,
-			Count:       c,
-		})
-	}
-	sort.Slice(status.MostUsedRoutines, func(i, j int) bool {
-		if status.MostUsedRoutines[i].Count == status.MostUsedRoutines[j].Count {
-			return status.MostUsedRoutines[i].RoutineName < status.MostUsedRoutines[j].RoutineName
-		}
-		return status.MostUsedRoutines[i].Count > status.MostUsedRoutines[j].Count
-	})
-
-	buckets := make(map[string]int)
-	for _, w := range workoutsUser {
-		key := w.Date.Format("2006-01")
-		buckets[key]++
-	}
-	keys := make([]string, 0, len(buckets))
-	for k := range buckets {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		status.ProgressOverTime = append(status.ProgressOverTime, dto.ProgressPointDTO{
-			Date:  k,
-			Count: buckets[k],
-		})
-	}
-
-	return status, nil
+	return stats, nil
 }

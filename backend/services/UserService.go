@@ -25,12 +25,28 @@ type UserInterface interface {
 
 type UserService struct {
 	UserRepository repositories.UserRepositoryInterface
+	Cache          repositories.CacheProvider
 }
 
 func NewUserService(UserRepository repositories.UserRepositoryInterface) *UserService {
 	return &UserService{
 		UserRepository: UserRepository,
 	}
+}
+
+func (s *UserService) WithCache(cache repositories.CacheProvider) *UserService {
+	s.Cache = cache
+	return s
+}
+
+func (s *UserService) invalidateUserCaches(userID string) {
+	if s.Cache == nil {
+		return
+	}
+	if strings.TrimSpace(userID) != "" {
+		s.Cache.DeleteByPrefix(repositories.UserAnalyticsPrefix(userID))
+	}
+	s.Cache.DeleteByPrefix(repositories.CachePrefixAdminAnalytics)
 }
 
 func (service *UserService) PostUser(userDto *dto.UserRegisterDTO) (*dto.UserResponseDTO, error) {
@@ -75,6 +91,7 @@ func (service *UserService) PostUser(userDto *dto.UserRegisterDTO) (*dto.UserRes
 	}
 
 	userDB.ID = result.InsertedID.(primitive.ObjectID)
+	service.invalidateUserCaches(userDB.ID.Hex())
 	return dto.NewUserResponseDTO(userDB), nil
 }
 
@@ -171,8 +188,10 @@ func (s *UserService) PutUser(newData *dto.UserModifyDTO) (*dto.UserResponseDTO,
 
 	updated, err := s.UserRepository.GetUsersByID(newData.ID)
 	if err != nil {
+		s.invalidateUserCaches(newData.ID)
 		return dto.NewUserResponseDTO(userDB), nil
 	}
+	s.invalidateUserCaches(newData.ID)
 	return dto.NewUserResponseDTO(updated), nil
 }
 
@@ -198,6 +217,7 @@ func (s *UserService) AddWeightEntry(id string, req *dto.WeightEntryRequestDTO) 
 	if err != nil {
 		return nil, err
 	}
+	s.invalidateUserCaches(id)
 	return dto.NewUserResponseDTO(updated), nil
 }
 

@@ -26,6 +26,7 @@ type ExcerciseInterface interface {
 type ExcerciseService struct {
 	ExcerciseRepository repositories.ExcerciseRepositoryInterface
 	UserRepository      repositories.UserRepositoryInterface
+	Cache               repositories.CacheProvider
 }
 
 func NewExcerciseService(excerciseRepository repositories.ExcerciseRepositoryInterface, userRepository ...repositories.UserRepositoryInterface) *ExcerciseService {
@@ -37,6 +38,19 @@ func NewExcerciseService(excerciseRepository repositories.ExcerciseRepositoryInt
 		ExcerciseRepository: excerciseRepository,
 		UserRepository:      uRepo,
 	}
+}
+
+func (service *ExcerciseService) WithCache(cache repositories.CacheProvider) *ExcerciseService {
+	service.Cache = cache
+	return service
+}
+
+func (service *ExcerciseService) invalidateExerciseCaches() {
+	if service.Cache == nil {
+		return
+	}
+	service.Cache.Delete(repositories.CacheKeyExercisesAll, repositories.CacheKeyRoutineTemplates)
+	service.Cache.DeleteByPrefix(repositories.CachePrefixAdminAnalytics)
 }
 
 func (service *ExcerciseService) PostExcercise(excerciseDto *dto.ExcerciseRegisterDTO) (*dto.ExcerciseResponseDTO, error) {
@@ -77,6 +91,7 @@ func (service *ExcerciseService) PostExcercise(excerciseDto *dto.ExcerciseRegist
 	}
 
 	excerciseModel.ID = result.InsertedID.(primitive.ObjectID)
+	service.invalidateExerciseCaches()
 	return dto.NewExcerciseResponseDTO(*excerciseModel), nil
 }
 
@@ -114,10 +129,18 @@ func (service *ExcerciseService) PutExcercise(newData *dto.ExcerciseModifyDTO) (
 		return nil, fmt.Errorf("error al obtener el ejercicio modificado: %w", err)
 	}
 
+	service.invalidateExerciseCaches()
 	return dto.NewExcerciseModifyResponseDTO(excerciseModify), nil
 }
 
 func (service *ExcerciseService) GetExcercises() ([]*dto.ExcerciseResponseDTO, error) {
+	if service.Cache != nil {
+		var cached []*dto.ExcerciseResponseDTO
+		if service.Cache.GetJSON(repositories.CacheKeyExercisesAll, &cached) && cached != nil {
+			return cached, nil
+		}
+	}
+
 	excercisesDB, err := service.ExcerciseRepository.GetExcercises()
 	if err != nil {
 		return nil, fmt.Errorf("error al obtener ejercicios: %w", err)
@@ -126,6 +149,10 @@ func (service *ExcerciseService) GetExcercises() ([]*dto.ExcerciseResponseDTO, e
 	excercises := make([]*dto.ExcerciseResponseDTO, 0, len(excercisesDB))
 	for _, excerciseDB := range excercisesDB {
 		excercises = append(excercises, dto.NewExcerciseResponseDTO(excerciseDB))
+	}
+
+	if service.Cache != nil {
+		service.Cache.SetJSON(repositories.CacheKeyExercisesAll, excercises, repositories.CacheTTLCatalog)
 	}
 	return excercises, nil
 }
@@ -156,9 +183,9 @@ func (service *ExcerciseService) GetByFilters(filterDTO dto.ExerciseFilterDTO) (
 }
 
 func (service *ExcerciseService) GetRecommendedForUser(userID string) ([]*dto.ExcerciseResponseDTO, error) {
-	allExercises, err := service.ExcerciseRepository.GetExcercises()
+	baseCatalog, err := service.GetExcercises()
 	if err != nil {
-		return nil, fmt.Errorf("error al obtener ejercicios: %w", err)
+		return nil, err
 	}
 
 	exp := models.Beginner
@@ -187,10 +214,15 @@ func (service *ExcerciseService) GetRecommendedForUser(userID string) ([]*dto.Ex
 	}
 
 	var list []*dto.ExcerciseResponseDTO
-	for _, ex := range allExercises {
+	for _, baseEx := range baseCatalog {
+		if baseEx == nil {
+			continue
+		}
+		exCopy := *baseEx
 		score := 50
 		var reasons []string
-		normDiff := normalizeDiff(ex.DifficultLevel)
+		normDiff := normalizeDiff(exCopy.DifficultLevel)
+		cat := models.CategoryLevel(exCopy.Category)
 
 		if normDiff == string(exp) {
 			score += 30
@@ -212,34 +244,33 @@ func (service *ExcerciseService) GetRecommendedForUser(userID string) ([]*dto.Ex
 
 		switch obj {
 		case models.LoseWeight:
-			if ex.Category == models.Cardio {
+			if cat == models.Cardio {
 				score += 25
 				reasons = append(reasons, "Potencia gasto calórico")
-			} else if ex.Category == models.Strength {
+			} else if cat == models.Strength {
 				score += 15
 				reasons = append(reasons, "Preserva masa muscular")
 			}
 		case models.GainWeight:
-			if ex.Category == models.Strength {
+			if cat == models.Strength {
 				score += 25
 				reasons = append(reasons, "Clave para hipertrofia")
 			}
 		case models.Maintain:
 			score += 15
-			if ex.Category == models.Flexibility || ex.Category == models.Balance {
+			if cat == models.Flexibility || cat == models.Balance {
 				score += 10
 				reasons = append(reasons, "Salud articular y equilibrio")
 			}
 		}
 
-		item := dto.NewExcerciseResponseDTO(ex)
-		item.MatchScore = score
+		exCopy.MatchScore = score
 		if len(reasons) > 0 {
-			item.RecommendationReason = strings.Join(reasons, " · ")
+			exCopy.RecommendationReason = strings.Join(reasons, " · ")
 		} else {
-			item.RecommendationReason = "Recomendado para tu perfil"
+			exCopy.RecommendationReason = "Recomendado para tu perfil"
 		}
-		list = append(list, item)
+		list = append(list, &exCopy)
 	}
 
 	sort.Slice(list, func(i, j int) bool {
@@ -274,5 +305,6 @@ func (service *ExcerciseService) DeleteExcercise(id string) (bool, error) {
 	if deleteResult.DeletedCount == 0 {
 		return false, fmt.Errorf("no se eliminó ningún ejercicio")
 	}
+	service.invalidateExerciseCaches()
 	return true, nil
 }

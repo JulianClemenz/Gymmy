@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+*.exe
+*.out
+coverage.txt
+*_test.go
+.git

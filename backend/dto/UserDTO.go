@@ -37,10 +37,8 @@ type UserRegisterDTO struct {
 
 func (user UserRegisterDTO) GetModelUserRegister() models.User {
 	now := time.Now()
-	role := models.AdminLevel(user.Role)
-	if role == "" {
-		role = models.Client
-	}
+	// El registro público siempre asigna rol Client para impedir escalación de privilegios.
+	role := models.Client
 	exp := models.ExperienceLevel(user.Experience)
 	if exp == "" {
 		exp = models.Beginner

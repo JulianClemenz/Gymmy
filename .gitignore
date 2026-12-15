@@ -1,0 +1,29 @@
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Node / Frontend dependencies & build artifacts
+node_modules/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Go binaries & coverage
+backend/gymmy-api
+backend/gymmy-api.exe
+backend/main.exe
+*.exe
+*.out
+coverage.txt
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+    

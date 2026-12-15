@@ -30,6 +30,7 @@ type RoutineService struct {
 	RoutineRepository   repositories.RoutineRepositoryInterface
 	ExcerciseRepository repositories.ExcerciseRepositoryInterface
 	UserRepository      repositories.UserRepositoryInterface
+	Cache               repositories.CacheProvider
 }
 
 func NewRoutineService(
@@ -46,6 +47,24 @@ func NewRoutineService(
 		ExcerciseRepository: excerciseRepository,
 		UserRepository:      uRepo,
 	}
+}
+
+func (service *RoutineService) WithCache(cache repositories.CacheProvider) *RoutineService {
+	service.Cache = cache
+	return service
+}
+
+func (service *RoutineService) invalidateRoutineCaches(isTemplate bool, userID string) {
+	if service.Cache == nil {
+		return
+	}
+	if isTemplate {
+		service.Cache.Delete(repositories.CacheKeyRoutineTemplates)
+	}
+	if strings.TrimSpace(userID) != "" {
+		service.Cache.DeleteByPrefix(repositories.UserAnalyticsPrefix(userID))
+	}
+	service.Cache.DeleteByPrefix(repositories.CachePrefixAdminAnalytics)
 }
 
 func (service *RoutineService) enrichRoutineDTO(rDto *dto.RoutineResponseDTO, exCache map[string]models.Excercise) *dto.RoutineResponseDTO {
@@ -135,6 +154,7 @@ func (service *RoutineService) PostRoutine(routineDTO *dto.RoutineRegisterDTO) (
 	}
 
 	resp := dto.NewRoutineResponseDTO(*routineModel)
+	service.invalidateRoutineCaches(routineModel.IsTemplate, routineDTO.CreatorUserID)
 	return service.enrichRoutineDTO(resp, service.buildExCache()), nil
 }
 
@@ -169,39 +189,64 @@ func (service *RoutineService) GetRoutines(userID ...string) ([]*dto.RoutineResp
 }
 
 func (service *RoutineService) GetTemplates(userID string) ([]*dto.RoutineResponseDTO, error) {
-	templatesDB, err := service.RoutineRepository.GetTemplateRoutines()
-	if err != nil {
-		return nil, fmt.Errorf("error al obtener plantillas: %v", err)
+	// 1. Intentar leer plantillas base enriquecidas desde caché Redis (Cache-Aside)
+	var baseTemplates []dto.RoutineResponseDTO
+	cacheHit := false
+	if service.Cache != nil {
+		cacheHit = service.Cache.GetJSON(repositories.CacheKeyRoutineTemplates, &baseTemplates) && baseTemplates != nil
 	}
 
-	var uExp models.ExperienceLevel
-	var uObj models.ObjetiveLevel
+	if !cacheHit {
+		templatesDB, err := service.RoutineRepository.GetTemplateRoutines()
+		if err != nil {
+			return nil, fmt.Errorf("error al obtener plantillas: %v", err)
+		}
+		exCache := service.buildExCache()
+		baseTemplates = make([]dto.RoutineResponseDTO, 0, len(templatesDB))
+		for _, t := range templatesDB {
+			if t == nil {
+				continue
+			}
+			enriched := service.enrichRoutineDTO(dto.NewRoutineResponseDTO(*t), exCache)
+			baseTemplates = append(baseTemplates, *enriched)
+		}
+		if service.Cache != nil {
+			service.Cache.SetJSON(repositories.CacheKeyRoutineTemplates, baseTemplates, repositories.CacheTTLCatalog)
+		}
+	}
+
+	// 2. Personalizar badges de recomendación por usuario en memoria sin tocar MongoDB de rutinas/ejercicios
+	var uExp string
+	var uObj string
 	if service.UserRepository != nil && userID != "" {
 		if u, err := service.UserRepository.GetUsersByID(userID); err == nil && !u.ID.IsZero() {
-			uExp = u.Experience
-			uObj = u.Objetive
+			uExp = string(u.Experience)
+			uObj = string(u.Objetive)
 		}
 	}
 
-	cache := service.buildExCache()
-	result := make([]*dto.RoutineResponseDTO, 0, len(templatesDB))
-	for _, t := range templatesDB {
-		if t == nil {
-			continue
+	result := make([]*dto.RoutineResponseDTO, 0, len(baseTemplates))
+	for i := range baseTemplates {
+		itemCopy := baseTemplates[i]
+		// Clonar slice de ejercicios para no mutar memoria compartida
+		if len(baseTemplates[i].ExcerciseList) > 0 {
+			exSlice := make([]dto.ExcerciseInRoutineDTO, len(baseTemplates[i].ExcerciseList))
+			copy(exSlice, baseTemplates[i].ExcerciseList)
+			itemCopy.ExcerciseList = exSlice
 		}
-		item := service.enrichRoutineDTO(dto.NewRoutineResponseDTO(*t), cache)
+
 		var reasons []string
-		if uExp != "" && t.TargetExperience == uExp {
+		if uExp != "" && itemCopy.TargetExperience == uExp {
 			reasons = append(reasons, "Acorde a tu experiencia")
 		}
-		if uObj != "" && t.TargetObjetive == uObj {
+		if uObj != "" && itemCopy.TargetObjetive == uObj {
 			reasons = append(reasons, "Alineada a tu objetivo")
 		}
 		if len(reasons) > 0 {
-			item.IsRecommended = true
-			item.RecommendationReason = strings.Join(reasons, " · ")
+			itemCopy.IsRecommended = true
+			itemCopy.RecommendationReason = strings.Join(reasons, " · ")
 		}
-		result = append(result, item)
+		result = append(result, &itemCopy)
 	}
 
 	sort.Slice(result, func(i, j int) bool {
@@ -268,6 +313,7 @@ func (service *RoutineService) CloneTemplate(templateID string, userID string, c
 	if err != nil {
 		return nil, err
 	}
+	service.invalidateRoutineCaches(false, userID)
 	return service.enrichRoutineDTO(dto.NewRoutineResponseDTO(*created), service.buildExCache()), nil
 }
 
@@ -336,6 +382,7 @@ func (service *RoutineService) PutRoutine(modify dto.RoutineModifyDTO) (*dto.Rou
 	if err != nil {
 		return nil, fmt.Errorf("error al obtener la rutina modificada en RoutineService.PutRoutine(): %v", err)
 	}
+	service.invalidateRoutineCaches(updatedRoutineDB.IsTemplate, updatedRoutineDB.CreatorUserID.Hex())
 	return service.enrichRoutineDTO(dto.NewRoutineResponseDTO(*updatedRoutineDB), service.buildExCache()), nil
 }
 
@@ -378,6 +425,7 @@ func (service *RoutineService) AddExcerciseToRoutine(routineID string, exercise 
 	if err != nil {
 		return nil, fmt.Errorf("error al obtener la rutina modificada en RoutineService.AddExcerciseToRoutine(): %v", err)
 	}
+	service.invalidateRoutineCaches(updatedRoutineDB.IsTemplate, updatedRoutineDB.CreatorUserID.Hex())
 	return service.enrichRoutineDTO(dto.NewRoutineResponseDTO(*updatedRoutineDB), service.buildExCache()), nil
 }
 
@@ -422,6 +470,7 @@ func (service *RoutineService) RemoveExcerciseFromRoutine(idEditor string, remov
 	if err != nil {
 		return nil, fmt.Errorf("error al obtener la rutina modificada: %v", err)
 	}
+	service.invalidateRoutineCaches(updatedRoutineDB.IsTemplate, updatedRoutineDB.CreatorUserID.Hex())
 	return service.enrichRoutineDTO(dto.NewRoutineResponseDTO(*updatedRoutineDB), service.buildExCache()), nil
 }
 
@@ -464,6 +513,7 @@ func (service *RoutineService) UpdateExerciseInRoutine(idEditor string, exercise
 	if err != nil {
 		return nil, fmt.Errorf("error al obtener la rutina modificada: %v", err)
 	}
+	service.invalidateRoutineCaches(updatedRoutineDB.IsTemplate, updatedRoutineDB.CreatorUserID.Hex())
 	return service.enrichRoutineDTO(dto.NewRoutineResponseDTO(*updatedRoutineDB), service.buildExCache()), nil
 }
 
@@ -499,5 +549,6 @@ func (service *RoutineService) DeleteRoutine(id string, idEditor string, isAdmin
 	if result.DeletedCount == 0 {
 		return false, fmt.Errorf("no se eliminó ninguna rutina")
 	}
+	service.invalidateRoutineCaches(exist.IsTemplate, idCreator)
 	return true, nil
 }

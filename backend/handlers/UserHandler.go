@@ -36,13 +36,18 @@ func (h *UserHandler) GetUsers(c *gin.Context) {
 }
 
 func (h *UserHandler) GetUserByID(c *gin.Context) {
-	_, exist := c.Get("user_id")
+	authID, exist := c.Get("user_id")
 	if !exist {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
 		return
 	}
 
 	id := c.Param("id")
+	role, _ := c.Get("role")
+	if authID.(string) != id && role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "No tienes permiso para consultar otro perfil"})
+		return
+	}
 	user, err := h.userService.GetUserByID(id)
 	if err != nil {
 		if strings.Contains(err.Error(), "no se encontró") {
@@ -62,6 +67,7 @@ func (h *UserHandler) PostUser(c *gin.Context) {
 		return
 	}
 
+	user.Role = "client"
 	resultado, err := h.userService.PostUser(&user)
 	if err != nil {
 		msg := err.Error()
@@ -87,13 +93,28 @@ func (h *UserHandler) PostUser(c *gin.Context) {
 }
 
 func (h *UserHandler) PutUser(c *gin.Context) {
+	authID, exist := c.Get("user_id")
+	if !exist {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
+		return
+	}
+	targetID := c.Param("id")
+	role, _ := c.Get("role")
+	if authID.(string) != targetID && role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "No tienes permiso para modificar otro perfil"})
+		return
+	}
+
 	var user dto.UserModifyDTO
 	if err := c.ShouldBindJSON(&user); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	user.ID = c.Param("id")
+	if role != "admin" {
+		user.Role = ""
+	}
+	user.ID = targetID
 	result, err := h.userService.PutUser(&user)
 	if err != nil {
 		msg := err.Error()
@@ -149,12 +170,23 @@ func (h *UserHandler) PostWeightEntry(c *gin.Context) {
 }
 
 func (h *UserHandler) PasswordModify(c *gin.Context) {
+	authID, exist := c.Get("user_id")
+	if !exist {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuario no autenticado"})
+		return
+	}
+	id := c.Param("id")
+	role, _ := c.Get("role")
+	if authID.(string) != id && role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "No tienes permiso para modificar la contraseña de otro usuario"})
+		return
+	}
+
 	var change dto.PasswordChange
 	if err := c.ShouldBindJSON(&change); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	id := c.Param("id")
 
 	result, err := h.userService.PasswordModify(change, id)
 	if err != nil {

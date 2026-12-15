@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"AppFitness/dto"
 	"AppFitness/models"
 	"AppFitness/utils"
 	"context"
@@ -26,6 +27,7 @@ type RoutineRepositoryInterface interface {
 	DeleteExerciseToRutine(rutineID primitive.ObjectID, exerciseID primitive.ObjectID) (*mongo.UpdateResult, error)
 	ExistByRutineName(rutineName string) (bool, error)
 	ExistByRoutineNameForUser(rutineName string, creatorID primitive.ObjectID, isTemplate bool) (bool, error)
+	AggregateTopUsedExercises() ([]*dto.TopUsedExcerciseDTO, error)
 }
 
 type RoutineRepository struct {
@@ -295,4 +297,69 @@ func (r RoutineRepository) ExistByRoutineNameForUser(rutineName string, creatorI
 		return false, fmt.Errorf("error al verificar nombre de rutina: %w", err)
 	}
 	return count > 0, nil
+}
+
+// AggregateTopUsedExercises resuelve el ranking global de ejercicios en 1 sola consulta a MongoDB
+// combinando $unwind, $group, $lookup contra excercises y $sort (elimina N+1 queries en la nube).
+func (r RoutineRepository) AggregateTopUsedExercises() ([]*dto.TopUsedExcerciseDTO, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	collection := r.db.GetClient().Database(DatabaseName).Collection("routines")
+	pipeline := mongo.Pipeline{
+		{{Key: "$unwind", Value: "$exercise_list"}},
+		{{Key: "$group", Value: bson.D{
+			{Key: "_id", Value: "$exercise_list.excercise_id"},
+			{Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}},
+		}}},
+		{{Key: "$lookup", Value: bson.D{
+			{Key: "from", Value: "excercises"},
+			{Key: "localField", Value: "_id"},
+			{Key: "foreignField", Value: "_id"},
+			{Key: "as", Value: "exercise_doc"},
+		}}},
+		{{Key: "$unwind", Value: bson.D{
+			{Key: "path", Value: "$exercise_doc"},
+			{Key: "preserveNullAndEmptyArrays", Value: true},
+		}}},
+		{{Key: "$project", Value: bson.D{
+			{Key: "_id", Value: 0},
+			{Key: "exercise_id", Value: bson.D{{Key: "$toString", Value: "$_id"}}},
+			{Key: "exercise_name", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$exercise_doc.name", ""}}}},
+			{Key: "count", Value: 1},
+		}}},
+		{{Key: "$sort", Value: bson.D{
+			{Key: "count", Value: -1},
+			{Key: "exercise_name", Value: 1},
+		}}},
+	}
+
+	cursor, err := collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, fmt.Errorf("error en pipeline AggregateTopUsedExercises: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	type aggRow struct {
+		ExerciseID   string `bson:"exercise_id"`
+		ExerciseName string `bson:"exercise_name"`
+		Count        int    `bson:"count"`
+	}
+
+	results := make([]*dto.TopUsedExcerciseDTO, 0)
+	for cursor.Next(ctx) {
+		var row aggRow
+		if err := cursor.Decode(&row); err != nil {
+			return nil, fmt.Errorf("error decodificando AggregateTopUsedExercises: %w", err)
+		}
+		results = append(results, &dto.TopUsedExcerciseDTO{
+			ExcerciseID:   row.ExerciseID,
+			ExcerciseName: row.ExerciseName,
+			Count:         row.Count,
+		})
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, err
+	}
+	return results, nil
 }

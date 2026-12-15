@@ -1,0 +1,40 @@
+# Render Blueprint (Opción B: API Go en Docker + Frontend React en Static Site CDN)
+services:
+  # 1. Backend API REST (Go + Gin)
+  - type: web
+    name: gymmy-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: GIN_MODE
+        value: release
+      - key: MONGODB_DB
+        value: Gymmy
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TTL_MINUTES
+        value: "60"
+      - key: MONGODB_URI
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: REDIS_URL
+        sync: false
+
+  # 2. Frontend SPA (React + Vite + Tailwind)
+  - type: web
+    name: gymmy-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        sync: false

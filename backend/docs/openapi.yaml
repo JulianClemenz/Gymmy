@@ -1,0 +1,930 @@
+openapi: 3.0.3
+info:
+  title: Gymmy API — Entrenamiento Inteligente & Analítica 360°
+  version: 2.0.0
+  description: |
+    API RESTful en **Go (Gin)** con **MongoDB Atlas** (Aggregation Pipelines + Índices TTL) y **Upstash Redis** (patrón Cache-Aside con fallback transparente).
+
+    ### Prueba rápida en 10 segundos:
+    1. Ejecutá **`POST /login`** usando uno de los ejemplos precargados (`mateo@gymmy.app` o `admin@gymmy.app`, clave `Gymmy1234`).
+    2. Copiá el `access_token` de la respuesta.
+    3. Hacé clic en el botón **`Authorize`** (arriba a la derecha) y pegá el token.
+
+servers:
+  - url: /
+    description: Servidor actual (Local o Render Cloud)
+
+tags:
+  - name: System
+    description: Estado del servicio y monitoreo de disponibilidad
+  - name: Auth
+    description: Registro, inicio de sesión JWT y rotación con Refresh Token
+  - name: Users
+    description: Perfil físico, IMC, evolución de peso corporal y seguridad
+  - name: Exercises
+    description: Catálogo global (Cache-Aside), filtros y recomendador inteligente
+  - name: Routines
+    description: Plantillas oficiales clonables y rutinas personales
+  - name: Workouts
+    description: Entrenamientos en vivo, sobrecarga progresiva y analítica 360°
+  - name: Admin
+    description: Consola ejecutiva de retención, embudo, demografía y catálogo
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Ingresá el `access_token` obtenido en `POST /login`.
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Credenciales inválidas
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: mateo@gymmy.app
+        password:
+          type: string
+          example: Gymmy1234
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+          example: 675f1a2b3c4d5e6f7a8b9c0d
+
+    UserRegisterRequest:
+      type: object
+      required: [user_name, email, password, birth_date]
+      properties:
+        name:
+          type: string
+          example: Julián
+        last_name:
+          type: string
+          example: Clemenz
+        user_name:
+          type: string
+          example: julian_fit
+        email:
+          type: string
+          format: email
+          example: julian@ejemplo.com
+        password:
+          type: string
+          minLength: 6
+          example: Gymmy2026
+        birth_date:
+          type: string
+          format: date-time
+          example: '1999-05-15T00:00:00Z'
+        weight:
+          type: number
+          example: 76.5
+        height:
+          type: number
+          example: 178
+        experience:
+          type: string
+          enum: [beginner, intermediate, advanced]
+          example: intermediate
+        objetive:
+          type: string
+          enum: [lose_weight, gain_weight, maintain]
+          example: gain_weight
+        weekly_goal:
+          type: integer
+          example: 4
+
+    UserModifyRequest:
+      type: object
+      required: [email]
+      properties:
+        name:
+          type: string
+        last_name:
+          type: string
+        user_name:
+          type: string
+        email:
+          type: string
+          format: email
+        weight:
+          type: number
+        height:
+          type: number
+        experience:
+          type: string
+          enum: [beginner, intermediate, advanced]
+        objetive:
+          type: string
+          enum: [lose_weight, gain_weight, maintain]
+        weekly_goal:
+          type: integer
+
+    WeightEntryRequest:
+      type: object
+      required: [weight]
+      properties:
+        weight:
+          type: number
+          example: 77.8
+        note:
+          type: string
+          example: Control matutino en ayunas
+
+    PasswordChangeRequest:
+      type: object
+      required: [current_password, new_password, confirm_password]
+      properties:
+        current_password:
+          type: string
+        new_password:
+          type: string
+        confirm_password:
+          type: string
+
+    ExerciseRequest:
+      type: object
+      required: [name, description, category, main_muscle_group, difficult_level]
+      properties:
+        name:
+          type: string
+          example: Press Inclinado con Mancuernas
+        description:
+          type: string
+          example: Trabajo enfocado en la porción clavicular del pectoral.
+        category:
+          type: string
+          enum: [strength, cardio, flexibility, balance]
+          example: strength
+        main_muscle_group:
+          type: string
+          example: Pecho
+        difficult_level:
+          type: string
+          enum: [beginner, intermediate, advanced]
+          example: intermediate
+        example:
+          type: string
+          example: https://www.youtube.com/watch?v=8iPEnn-ltC8
+        instructions:
+          type: string
+          example: Banco a 30 grados, descenso controlado y empuje convergente.
+
+    RoutineExerciseItem:
+      type: object
+      required: [excercise_id, series, repetitions]
+      properties:
+        excercise_id:
+          type: string
+          example: 675f1a2b3c4d5e6f7a8b9c01
+        series:
+          type: integer
+          example: 4
+        repetitions:
+          type: integer
+          example: 10
+        weight:
+          type: string
+          example: '60'
+        rest_seconds:
+          type: integer
+          example: 90
+
+    RoutineRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          example: Torso Fuerza & Hipertrofia
+        description:
+          type: string
+          example: Sesión combinada de empuje y tracción horizontal
+        target_experience:
+          type: string
+          enum: [beginner, intermediate, advanced]
+        target_objetive:
+          type: string
+          enum: [lose_weight, gain_weight, maintain]
+        exercises:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoutineExerciseItem'
+
+    WorkoutSetInput:
+      type: object
+      required: [set_number, repetitions, weight]
+      properties:
+        set_number:
+          type: integer
+          example: 1
+        repetitions:
+          type: integer
+          example: 10
+        weight:
+          type: number
+          example: 72.5
+
+    WorkoutRequest:
+      type: object
+      properties:
+        duration_seconds:
+          type: integer
+          example: 3300
+        rpe:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 8
+        notes:
+          type: string
+          example: Muy buenas sensaciones en banca
+        exercises:
+          type: array
+          items:
+            type: object
+            required: [exercise_id, sets]
+            properties:
+              exercise_id:
+                type: string
+              sets:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkoutSetInput'
+
+paths:
+  /:
+    get:
+      tags: [System]
+      summary: Metadatos básicos del servicio
+      responses:
+        '200':
+          description: Servicio activo
+
+  /health:
+    get:
+      tags: [System]
+      summary: Estado de salud (MongoDB + Redis + Uptime con throttle de 60s)
+      parameters:
+        - in: query
+          name: deep
+          schema:
+            type: boolean
+          description: Si es `true`, fuerza ping en tiempo real ignorando la ventana de 60s
+      responses:
+        '200':
+          description: Base de datos conectada y servicio operativo
+        '503':
+          description: Base de datos principal desconectada
+
+  /register:
+    post:
+      tags: [Auth]
+      summary: Registrar una nueva cuenta de cliente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegisterRequest'
+      responses:
+        '201':
+          description: Usuario registrado exitosamente
+        '400':
+          description: Datos inválidos
+        '409':
+          description: Email o nombre de usuario ya existente
+
+  /login:
+    post:
+      tags: [Auth]
+      summary: Iniciar sesión (devuelve Access Token JWT + Refresh Token)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              ClienteDemo:
+                summary: Cliente Demo (Mateo - historial completo)
+                value:
+                  email: mateo@gymmy.app
+                  password: Gymmy1234
+              AdminDemo:
+                summary: Admin Demo (Sofía - consola 360°)
+                value:
+                  email: admin@gymmy.app
+                  password: Gymmy1234
+      responses:
+        '200':
+          description: Autenticación exitosa
+        '401':
+          description: Credenciales inválidas
+
+  /refresh:
+    post:
+      tags: [Auth]
+      summary: Renovar Access Token mediante Refresh Token activo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Nuevo Access Token emitido
+        '401':
+          description: Sesión expirada o inválida
+
+  /logout:
+    post:
+      tags: [Auth]
+      summary: Cerrar sesión e invalidar Refresh Token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Sesión cerrada correctamente
+
+  /api/users/{id}:
+    get:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Obtener perfil, IMC e historial corporal del usuario
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Perfil del usuario
+        '403':
+          description: Sin permisos sobre otro perfil
+    put:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Actualizar perfil físico y objetivos
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserModifyRequest'
+      responses:
+        '200':
+          description: Perfil actualizado (invalida caché de analítica del usuario)
+        '403':
+          description: Intento de modificar email/rol de cuenta demo o perfil ajeno
+
+  /api/users/{id}/weight:
+    post:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Registrar nuevo pesaje en la evolución corporal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WeightEntryRequest'
+      responses:
+        '200':
+          description: Pesaje registrado y curva actualizada
+
+  /api/users/{id}/password:
+    post:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Modificar contraseña (protegido en cuentas demo)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+      responses:
+        '200':
+          description: Contraseña actualizada
+        '403':
+          description: Cuenta demo protegida o usuario sin permisos
+
+  /api/exercises:
+    get:
+      tags: [Exercises]
+      security: [{ BearerAuth: [] }]
+      summary: Listar catálogo completo de ejercicios (Cache-Aside Redis TTL 15m)
+      responses:
+        '200':
+          description: Lista de ejercicios
+    post:
+      tags: [Exercises]
+      security: [{ BearerAuth: [] }]
+      summary: Crear nuevo ejercicio en el catálogo (Solo Admin - invalida caché)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExerciseRequest'
+      responses:
+        '201':
+          description: Ejercicio creado
+
+  /api/exercises/filter:
+    get:
+      tags: [Exercises]
+      security: [{ BearerAuth: [] }]
+      summary: Filtrar ejercicios por nombre, categoría, músculo o dificultad (usa índice compuesto)
+      parameters:
+        - in: query
+          name: name
+          schema: { type: string }
+        - in: query
+          name: category
+          schema: { type: string, enum: [strength, cardio, flexibility, balance] }
+        - in: query
+          name: muscle_group
+          schema: { type: string }
+        - in: query
+          name: difficulty
+          schema: { type: string, enum: [beginner, intermediate, advanced] }
+      responses:
+        '200':
+          description: Ejercicios filtrados
+
+  /api/exercises/recommended:
+    get:
+      tags: [Exercises]
+      security: [{ BearerAuth: [] }]
+      summary: Obtener Top 8 ejercicios recomendados según experiencia y objetivo del usuario
+      responses:
+        '200':
+          description: Ranking personalizado con puntaje de afinidad
+
+  /api/exercises/{id}:
+    get:
+      tags: [Exercises]
+      security: [{ BearerAuth: [] }]
+      summary: Obtener detalle de un ejercicio por ID
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Detalle del ejercicio
+    put:
+      tags: [Exercises]
+      security: [{ BearerAuth: [] }]
+      summary: Editar ejercicio del catálogo (Solo Admin - invalida caché)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExerciseRequest'
+      responses:
+        '200':
+          description: Ejercicio actualizado
+    delete:
+      tags: [Exercises]
+      security: [{ BearerAuth: [] }]
+      summary: Eliminar ejercicio (Solo Admin - ejercicios base demo protegidos)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Ejercicio eliminado
+        '403':
+          description: Ejercicio base demo protegido
+
+  /api/routines/templates:
+    get:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Listar plantillas oficiales clonables (Cache-Aside Redis TTL 15m + afinidad por perfil)
+      responses:
+        '200':
+          description: Lista de plantillas oficiales
+
+  /api/routines:
+    get:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Listar rutinas personales del cliente autenticado
+      responses:
+        '200':
+          description: Rutinas del usuario
+    post:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Crear nueva rutina personal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutineRequest'
+      responses:
+        '201':
+          description: Rutina creada
+
+  /api/routines/{id}/clone:
+    post:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Clonar una plantilla oficial hacia las rutinas personales del usuario
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  example: Mi Rutina Push
+      responses:
+        '201':
+          description: Plantilla clonada con éxito
+
+  /api/routines/{id}:
+    get:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Consultar detalle de rutina enriquecida con ejercicios
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Detalle de rutina
+    put:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Actualizar rutina personal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutineRequest'
+      responses:
+        '200':
+          description: Rutina actualizada
+    delete:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Eliminar rutina personal (rutinas base demo protegidas)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Rutina eliminada
+        '403':
+          description: Rutina base demo protegida o sin permisos
+
+  /api/routines/{id}/exercises:
+    post:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Agregar ejercicio a una rutina existente
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutineExerciseItem'
+      responses:
+        '200':
+          description: Rutina actualizada
+
+  /api/routines/{id}/exercises/{exercise_id}:
+    put:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Modificar series, repeticiones, peso o descanso de un ejercicio en la rutina
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: path
+          name: exercise_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutineExerciseItem'
+      responses:
+        '200':
+          description: Ejercicio en rutina actualizado
+
+  /api/routines/exercises:
+    delete:
+      tags: [Routines]
+      security: [{ BearerAuth: [] }]
+      summary: Quitar un ejercicio de una rutina
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_routine, id_exercise]
+              properties:
+                id_routine: { type: string }
+                id_exercise: { type: string }
+      responses:
+        '200':
+          description: Ejercicio removido de la rutina
+
+  /api/workouts:
+    get:
+      tags: [Workouts]
+      security: [{ BearerAuth: [] }]
+      summary: Listar historial de entrenamientos del usuario (ordenado por índice compuesto)
+      responses:
+        '200':
+          description: Historial de workouts
+
+  /api/workouts/stats:
+    get:
+      tags: [Workouts]
+      security: [{ BearerAuth: [] }]
+      summary: Resumen estadístico vía MongoDB $facet Aggregation Pipeline
+      responses:
+        '200':
+          description: Totales, frecuencia semanal, rutinas frecuentes y evolución mensual
+
+  /api/workouts/analytics:
+    get:
+      tags: [Workouts]
+      security: [{ BearerAuth: [] }]
+      summary: Analítica 360° de progreso, 1RM Epley, radar muscular y adherencia (Cache-Aside TTL 5m)
+      parameters:
+        - in: query
+          name: range
+          schema:
+            type: string
+            enum: [7d, 30d, 90d, all]
+            default: 90d
+      responses:
+        '200':
+          description: Dashboard analítico completo del usuario
+
+  /api/workouts/prefill/{id_routine}:
+    get:
+      tags: [Workouts]
+      security: [{ BearerAuth: [] }]
+      summary: Precarga inteligente de pesos anteriores y sugerencia automática de Sobrecarga Progresiva (+2.5 kg)
+      parameters:
+        - in: path
+          name: id_routine
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Datos precargados para iniciar entrenamiento en vivo
+
+  /api/workouts/{id_routine}:
+    post:
+      tags: [Workouts]
+      security: [{ BearerAuth: [] }]
+      summary: Registrar entrenamiento finalizado (calcula tonelaje e invalida caché de analítica)
+      parameters:
+        - in: path
+          name: id_routine
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkoutRequest'
+      responses:
+        '201':
+          description: Entrenamiento registrado
+
+  /api/workouts/{id}:
+    get:
+      tags: [Workouts]
+      security: [{ BearerAuth: [] }]
+      summary: Obtener detalle de un entrenamiento registrado
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Detalle del workout
+    delete:
+      tags: [Workouts]
+      security: [{ BearerAuth: [] }]
+      summary: Eliminar entrenamiento (entrenamientos históricos demo protegidos)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Workout eliminado
+        '403':
+          description: Workout histórico demo protegido
+
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Listar todos los usuarios registrados (Solo Admin)
+      responses:
+        '200':
+          description: Lista completa de usuarios
+
+  /api/admin/stats/users:
+    get:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Usuarios con estado de sesión activa en lote vía Aggregation Pipeline (sin N+1)
+      responses:
+        '200':
+          description: Usuarios y estado online
+
+  /api/admin/stats/exercises:
+    get:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Ranking global de ejercicios más usados vía Aggregation Pipeline ($unwind + $group + $lookup)
+      responses:
+        '200':
+          description: Ranking global de ejercicios
+
+  /api/admin/analytics/overview:
+    get:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Pulso ejecutivo, WAU/MAU, embudo de activación y detección de Churn Risk (Cache-Aside TTL 3m)
+      parameters:
+        - in: query
+          name: range
+          schema:
+            type: string
+            enum: [7d, 30d, 90d, all]
+            default: 30d
+      responses:
+        '200':
+          description: Métricas ejecutivas de plataforma
+
+  /api/admin/analytics/catalog:
+    get:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Inteligencia de catálogo, ejercicios huérfanos, tasa de omisión y brechas de contenido (Cache-Aside TTL 3m)
+      responses:
+        '200':
+          description: Analítica de catálogo
+
+  /api/admin/analytics/demographics:
+    get:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Mapa de calor de horarios pico (7x24), IMC promedio y segmentación demográfica (Cache-Aside TTL 3m)
+      responses:
+        '200':
+          description: Analítica demográfica y horaria
+
+  /api/admin/seed:
+    post:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Verificar/reponer datos de demostración de forma idempotente (limpia cachés)
+      responses:
+        '200':
+          description: Resultado de verificación de semilla
+
+  /api/admin/templates:
+    get:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Listar plantillas oficiales (Solo Admin)
+      responses:
+        '200':
+          description: Plantillas oficiales
+    post:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Crear nueva plantilla oficial (Solo Admin - invalida caché)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutineRequest'
+      responses:
+        '201':
+          description: Plantilla oficial creada
+
+  /api/admin/templates/{id}:
+    put:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Editar plantilla oficial (Solo Admin - invalida caché)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutineRequest'
+      responses:
+        '200':
+          description: Plantilla oficial actualizada
+    delete:
+      tags: [Admin]
+      security: [{ BearerAuth: [] }]
+      summary: Eliminar plantilla oficial (plantillas base demo protegidas)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Plantilla eliminada
+        '403':
+          description: Plantilla base demo protegida
