@@ -1,4 +1,4 @@
-# Gymmy 2.0 — Entrenamiento Inteligente & Analítica 360°
+# Gymmy — Entrenamiento Inteligente & Analítica 360°
 
 Plataforma integral de seguimiento fitness, sobrecarga progresiva y analítica avanzada construida en **Go (Gin + MongoDB)** y **React + Vite + Tailwind CSS** siguiendo los principios visuales de **Apple Human Interface Guidelines (Liquid Glass, modo claro/oscuro y barras flotantes adaptativas)**.
 
