@@ -32,8 +32,8 @@ jobs:
       - name: Static analysis (go vet)
         run: go vet ./...
 
-      - name: Unit & concurrency tests
-        run: go test -race -v ./...
+      - name: Unit, concurrency & coverage tests
+        run: go test -race -cover -v ./...
 
   frontend-react:
     name: Frontend (TypeScript & Vite Build)
