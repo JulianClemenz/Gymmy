@@ -6,6 +6,7 @@ services:
     runtime: docker
     rootDir: backend
     dockerfilePath: ./Dockerfile
+    region: virginia
     plan: free
     healthCheckPath: /health
     envVars:
