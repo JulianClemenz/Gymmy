@@ -10,6 +10,11 @@
 
 Plataforma full-stack de entrenamiento inteligente, **sobrecarga progresiva automatizada** y **analítica ejecutiva 360°**, construida con una arquitectura distribuida lista para la nube en **Go (Gin)**, **MongoDB Atlas**, **Upstash Redis** y **React + Vite + Tailwind CSS** (inspirada en *Apple Human Interface Guidelines*).
 
+### Enlaces en Producción (Render Cloud)
+* **Web App (Live Demo):** [https://gymmy-web.onrender.com](https://gymmy-web.onrender.com)
+* **Documentación Interactiva (Swagger OpenAPI 3.0):** [https://gymmy-api-acg9.onrender.com/swagger](https://gymmy-api-acg9.onrender.com/swagger)
+* **Estado del Servicio (`/health`):** [https://gymmy-api-acg9.onrender.com/health](https://gymmy-api-acg9.onrender.com/health)
+
 ---
 
 ## Accesos Demo Instantáneos (1 clic en `/login` o desde `/swagger`)
@@ -21,7 +26,7 @@ El sistema incluye un motor de **semilla idempotente** que garantiza datos hist�
 | **Cliente Demo** | Mobile-First App | `mateo@gymmy.app` | `Gymmy1234` | Entrenamiento en vivo, sugerencia automática `+2.5 kg`, 1RM (Epley), radar muscular, IMC y evolución corporal. |
 | **Admin Demo** | PC Studio Console | `admin@gymmy.app` | `Gymmy1234` | WAU/MAU, embudo de activación, alertas de *Churn Risk*, heatmap horario `7x24`, ejercicios huérfanos y gestión de plantillas. |
 
-> **Documentación interactiva OpenAPI 3.0:** Una vez encendido el backend, abrí **`/swagger`** (ej. `http://localhost:8080/swagger`) para explorar y ejecutar todos los endpoints directamente desde el navegador.
+> **Documentación interactiva OpenAPI 3.0:** Abrí **[`https://gymmy-api-acg9.onrender.com/swagger`](https://gymmy-api-acg9.onrender.com/swagger)** (o `http://localhost:8080/swagger` en local) para explorar y ejecutar todos los endpoints directamente desde el navegador.
 
 ---
 
